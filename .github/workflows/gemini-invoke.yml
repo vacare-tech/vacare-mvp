@@ -1,5 +1,6 @@
 name: '▶️ Gemini Invoke'
-
+env:
+  GEMINI_CLI_TRUST_WORKSPACE: "true"
 on:
   workflow_call:
     inputs:
