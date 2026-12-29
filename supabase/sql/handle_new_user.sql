@@ -19,9 +19,10 @@ BEGIN
     INSERT INTO public.perfis (id, nome, role)
     VALUES (
         NEW.id,
-        COALESCE(NEW.raw_user_meta_data->>'full_name', 'Usuário'),
+        COALESCE(NEW.raw_user_meta_data->>'full_name', ''),
         'viajante' -- FIXO: NUNCA lido de raw_user_meta_data
-    );
+    )
+    ON CONFLICT (id) DO NOTHING;
 
     -- 2. Verifica se a requisição veio do fluxo de cadastro de organizador
     v_cadastro_organizador := NEW.raw_user_meta_data->>'cadastro_organizador';
@@ -31,13 +32,14 @@ BEGIN
         INSERT INTO public.organizadores (user_id, nome, email, whatsapp, cidade, experiencia, status)
         VALUES (
             NEW.id,
-            COALESCE(NEW.raw_user_meta_data->>'full_name', 'Organizador'),
+            COALESCE(NEW.raw_user_meta_data->>'full_name', ''),
             NEW.email,
             COALESCE(NEW.raw_user_meta_data->>'whatsapp', ''),
             COALESCE(NEW.raw_user_meta_data->>'cidade', ''),
             COALESCE(NEW.raw_user_meta_data->>'experiencia', ''),
             'pendente' -- FIXO: Sempre pendente na criação inicial
-        );
+        )
+        ON CONFLICT (user_id) DO NOTHING;
     END IF;
 
     RETURN NEW;
