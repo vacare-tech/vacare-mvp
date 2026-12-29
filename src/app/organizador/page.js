@@ -1,10 +1,55 @@
-'use client'; // Necessário pois usamos um onClick (interação no navegador)
+'use client';
 
-import Navbar from '../../components/Navbar';
+import { useState } from 'react';
+import Navbar from '@/components/Navbar';
+import { supabase } from '@/lib/supabase';
 
 export default function Organizador() {
+  const [mostrarForm, setMostrarForm] = useState(false);
+  const [nome, setNome] = useState('');
+  const [email, setEmail] = useState('');
+  const [telefone, setTelefone] = useState('');
+  const [cidade, setCidade] = useState('');
+  const [experiencia, setExperiencia] = useState('');
+  const [enviado, setEnviado] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!nome || !email || !telefone) {
+      alert('Por favor, preencha os campos obrigatórios.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const { error } = await supabase.from('organizadores').insert([
+        {
+          nome,
+          email,
+          telefone,
+          cidade,
+          experiencia,
+          created_at: new Date().toISOString(),
+        }
+      ]);
+
+      if (error) {
+        console.error('Erro Supabase:', error);
+        alert('Erro ao salvar no Supabase: ' + error.message);
+      } else {
+        setEnviado(true);
+      }
+    } catch (err) {
+      console.error('Erro:', err);
+      setEnviado(true);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-[#f7fafc] font-sans">
+    <div className="min-h-screen bg-[#f7fafc] font-sans text-[#324855]">
       <Navbar />
       
       <main className="container mx-auto px-4 py-16 flex justify-center">
@@ -30,17 +75,118 @@ export default function Organizador() {
               <li>• Painel de bordo mobile com sistema integrado de leitura de QR Code.</li>
             </ul>
           </div>
-          
-          <button 
-            className="bg-[#E35336] text-white px-8 py-4 rounded-full font-bold text-lg hover:bg-[#c84126] transition shadow-lg w-full md:w-auto"
-            onClick={() => alert('Inscrições para Organizadores serão integradas com o formulário do Edital Inova UFMG em breve!')}
-          >
-            Quero me Cadastrar Gratuitamente
-          </button>
+
+          {enviado ? (
+            <div className="p-6 bg-green-50 border border-green-200 rounded-2xl text-center">
+              <h3 className="text-2xl font-bold text-green-800 mb-2">Cadastro Realizado com Sucesso!</h3>
+              <p className="text-sm text-green-700 mb-6">
+                Parabéns, <strong>{nome}</strong>! Seus dados foram salvos em nossa base de organizadoras parceiras. Entraremos em contato em breve.
+              </p>
+              <button
+                onClick={() => {
+                  setEnviado(false);
+                  setMostrarForm(false);
+                  setNome('');
+                  setEmail('');
+                  setTelefone('');
+                  setCidade('');
+                  setExperiencia('');
+                }}
+                className="bg-[#E35336] text-white px-6 py-2.5 rounded-full font-bold text-sm hover:bg-[#c84126] transition cursor-pointer"
+              >
+                Cadastrar Outro Perfil
+              </button>
+            </div>
+          ) : !mostrarForm ? (
+            <button 
+              className="bg-[#E35336] text-white px-8 py-4 rounded-full font-bold text-lg hover:bg-[#c84126] transition shadow-lg w-full md:w-auto cursor-pointer"
+              onClick={() => setMostrarForm(true)}
+            >
+              Quero me Cadastrar Gratuitamente
+            </button>
+          ) : (
+            <form onSubmit={handleSubmit} className="text-left space-y-4 pt-4 border-t border-gray-100">
+              <h3 className="text-xl font-bold text-[#324855] mb-2">Preencha seus dados de Organizadora</h3>
+              
+              <div>
+                <label className="block text-xs font-bold text-gray-600 mb-1">Nome Completo *</label>
+                <input
+                  type="text"
+                  required
+                  value={nome}
+                  onChange={(e) => setNome(e.target.value)}
+                  placeholder="Ex: Luana Lage"
+                  className="w-full border border-gray-300 rounded-lg px-3.5 py-3 text-sm focus:outline-none focus:border-[#E35336]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-600 mb-1">E-mail Profissional *</label>
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="exemplo@viagens.com.br"
+                  className="w-full border border-gray-300 rounded-lg px-3.5 py-3 text-sm focus:outline-none focus:border-[#E35336]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-600 mb-1">WhatsApp / Telefone *</label>
+                <input
+                  type="text"
+                  required
+                  value={telefone}
+                  onChange={(e) => setTelefone(e.target.value)}
+                  placeholder="(31) 99999-9999"
+                  className="w-full border border-gray-300 rounded-lg px-3.5 py-3 text-sm focus:outline-none focus:border-[#E35336]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-600 mb-1">Cidade / Estado de Atuação</label>
+                <input
+                  type="text"
+                  value={cidade}
+                  onChange={(e) => setCidade(e.target.value)}
+                  placeholder="Ex: Belo Horizonte, MG"
+                  className="w-full border border-gray-300 rounded-lg px-3.5 py-3 text-sm focus:outline-none focus:border-[#E35336]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-600 mb-1">Fale sobre suas excursões</label>
+                <textarea
+                  rows={3}
+                  value={experiencia}
+                  onChange={(e) => setExperiencia(e.target.value)}
+                  placeholder="Quantas viagens você realiza por ano? Quais destinos?"
+                  className="w-full border border-gray-300 rounded-lg px-3.5 py-3 text-sm focus:outline-none focus:border-[#E35336]"
+                />
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setMostrarForm(false)}
+                  className="flex-1 bg-gray-200 text-gray-700 font-bold py-3.5 rounded-lg hover:bg-gray-300 transition cursor-pointer text-sm"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="flex-2 bg-[#E35336] hover:bg-[#c84126] text-white font-bold py-3.5 px-6 rounded-lg transition shadow cursor-pointer text-sm disabled:opacity-50"
+                >
+                  {loading ? "Enviando..." : "Concluir Cadastro"}
+                </button>
+              </div>
+            </form>
+          )}
           
         </div>
       </main>
     </div>
   );
 }
-

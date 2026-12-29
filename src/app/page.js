@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
+import { supabase } from "@/lib/supabase";
 
-const PACOTES = [
+const PACOTES_FALLBACK = [
   {
     id: 1,
     destino: "Ouro Preto, MG",
@@ -74,20 +75,37 @@ export default function Home() {
   const [origem, setOrigem] = useState("");
   const [destino, setDestino] = useState("");
   const [pacoteSelecionado, setPacoteSelecionado] = useState(null);
+  const [pacotes, setPacotes] = useState(PACOTES_FALLBACK);
+  const [loading, setLoading] = useState(true);
 
-  const pacotesFiltrados = PACOTES.filter((p) => {
+  useEffect(() => {
+    async function fetchExcursoes() {
+      try {
+        const { data, error } = await supabase.from("excursoes").select("*");
+        if (!error && data && data.length > 0) {
+          setPacotes(data);
+        }
+      } catch (err) {
+        console.error("Erro ao buscar excursoes do Supabase, usando fallback:", err);
+      } finally {
+        setLoading(false);
+      }
+    }
+    fetchExcursoes();
+  }, []);
+
+  const pacotesFiltrados = pacotes.filter((p) => {
     const matchOrigem = origem
-      ? p.embarque.toLowerCase().includes(origem.toLowerCase())
+      ? (p.embarque || "").toLowerCase().includes(origem.toLowerCase())
       : true;
     const matchDestino = destino
-      ? p.destino.toLowerCase().includes(destino.toLowerCase())
+      ? (p.destino || "").toLowerCase().includes(destino.toLowerCase())
       : true;
     return matchOrigem && matchDestino;
   });
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8F8F8] text-[#324855]">
-      {/* Se a Navbar já estiver no layout.js, podes remover esta linha */}
       <Navbar />
 
       {/* Hero / Caixa de Busca */}
@@ -147,28 +165,31 @@ export default function Home() {
 
       {/* Grelha de Pacotes */}
       <main className="max-w-6xl mx-auto px-4 py-12 flex-1 w-full">
-        <h3 className="text-2xl font-bold text-[#324855] mb-6">
-          Experiências Disponíveis ({pacotesFiltrados.length})
-        </h3>
+        <div className="flex justify-between items-center mb-6">
+          <h3 className="text-2xl font-bold text-[#324855]">
+            Experiências Disponíveis ({pacotesFiltrados.length})
+          </h3>
+          {loading && <span className="text-xs text-gray-400">Carregando do Supabase...</span>}
+        </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {pacotesFiltrados.map((pacote) => (
+          {pacotesFiltrados.map((pacote, index) => (
             <div
-              key={pacote.id}
+              key={pacote.id || index}
               onClick={() => setPacoteSelecionado(pacote)}
               className="bg-white rounded-xl overflow-hidden border border-gray-200 shadow-sm hover:-translate-y-1 hover:shadow-xl transition cursor-pointer flex flex-col"
             >
               <div className="relative h-56">
                 <img
-                  src={pacote.imagem}
+                  src={pacote.imagem || "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=600&q=80"}
                   alt={pacote.destino}
                   className="w-full h-full object-cover"
                 />
                 <span className="absolute top-3.5 left-3.5 bg-[#324855]/90 text-white px-3 py-1.5 rounded-full text-[11px] font-semibold uppercase tracking-wide">
-                  {pacote.categoria}
+                  {pacote.categoria || "Excursão Feminina"}
                 </span>
                 <span className="absolute bottom-3.5 right-3.5 bg-[#FF7E70] text-white px-3 py-1 rounded-md text-xs font-bold">
-                  {pacote.diarias}
+                  {pacote.diarias || "Várias diárias"}
                 </span>
               </div>
 
@@ -267,16 +288,16 @@ export default function Home() {
                   <div className="w-full bg-gray-200 h-2 rounded-full overflow-hidden mb-2">
                     <div
                       className="bg-[#FF7E70] h-full rounded-full"
-                      style={{ width: pacoteSelecionado.reputacao_pct }}
+                      style={{ width: pacoteSelecionado.reputacao_pct || "100%" }}
                     />
                   </div>
                   <div className="flex justify-between items-center text-xs text-gray-500 mb-4">
                     <span>
                       Avaliações Positivas:{" "}
-                      <strong>{pacoteSelecionado.reputacao_pct}</strong>
+                      <strong>{pacoteSelecionado.reputacao_pct || "100%"}</strong>
                     </span>
                     <span className="text-amber-500">
-                      {"★".repeat(pacoteSelecionado.reputacao_estrelas)}
+                      {"★".repeat(pacoteSelecionado.reputacao_estrelas || 5)}
                     </span>
                   </div>
 

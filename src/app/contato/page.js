@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Navbar from '@/components/Navbar';
+import { supabase } from '@/lib/supabase';
 
 export default function ContatoPage() {
   const [nome, setNome] = useState('');
@@ -9,14 +10,36 @@ export default function ContatoPage() {
   const [assunto, setAssunto] = useState('Dúvida sobre Pacote');
   const [mensagem, setMensagem] = useState('');
   const [enviado, setEnviado] = useState(false);
+  const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!nome || !email || !mensagem) {
       alert('Por favor, preencha todos os campos obrigatórios.');
       return;
     }
-    setEnviado(true);
+
+    setLoading(true);
+    try {
+      const { error } = await supabase.from('mensagens_contato').insert([
+        {
+          nome,
+          email,
+          assunto,
+          mensagem,
+          created_at: new Date().toISOString(),
+        }
+      ]);
+
+      if (error) {
+        console.error('Erro Supabase contato:', error);
+      }
+    } catch (err) {
+      console.error('Erro:', err);
+    } finally {
+      setLoading(false);
+      setEnviado(true);
+    }
   };
 
   return (
@@ -145,9 +168,10 @@ export default function ContatoPage() {
 
                 <button
                   type="submit"
-                  className="w-full bg-[#E35336] hover:bg-[#c84126] text-white font-bold py-3.5 px-6 rounded-lg transition shadow cursor-pointer"
+                  disabled={loading}
+                  className="w-full bg-[#E35336] hover:bg-[#c84126] text-white font-bold py-3.5 px-6 rounded-lg transition shadow cursor-pointer disabled:opacity-50"
                 >
-                  Enviar Mensagem
+                  {loading ? "Enviando..." : "Enviar Mensagem"}
                 </button>
               </form>
             )}
