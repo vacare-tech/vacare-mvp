@@ -1,0 +1,112 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import Navbar from "@/components/Navbar";
+import { supabase } from "@/lib/supabase";
+
+export default function OrganizadorLoginPage() {
+  const router = useRouter();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    setError(null);
+
+    try {
+      const { data, error: authError } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+
+      if (authError) {
+        console.error("Auth organizer login error:", authError.message);
+        throw new Error("E-mail ou senha inválidos.");
+      }
+
+      router.push("/organizador");
+    } catch (err) {
+      setError("E-mail ou senha inválidos.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#F8F8F8] text-[#324855]">
+      <Navbar />
+
+      <main className="flex-1 flex items-center justify-center px-4 py-12">
+        <div className="max-w-md w-full bg-white rounded-2xl shadow-lg border border-[#FFD0C7]/50 p-8">
+          <div className="text-center mb-8">
+            <span className="inline-block bg-[#FFD0C7]/40 text-[#E35336] px-3.5 py-1 rounded-full text-xs font-bold uppercase tracking-wider mb-3">
+              Área de Organizadores
+            </span>
+            <h1 className="text-2xl md:text-3xl font-extrabold text-[#324855]">
+              Entrar no Painel
+            </h1>
+            <p className="text-sm text-gray-500 mt-1">
+              Acesse sua conta de organizadora para gerenciar suas excursões.
+            </p>
+          </div>
+
+          {error && (
+            <div className="mb-6 p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">
+              {error}
+            </div>
+          )}
+
+          <form onSubmit={handleLogin} className="space-y-5">
+            <div>
+              <label className="block text-xs font-bold text-[#324855] uppercase mb-1.5">
+                E-mail Profissional
+              </label>
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="exemplo@viagens.com.br"
+                className="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#E35336] transition"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#324855] uppercase mb-1.5">
+                Senha
+              </label>
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#E35336] transition"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full bg-[#E35336] hover:bg-[#c84126] text-white font-bold py-3.5 px-4 rounded-xl transition shadow-md disabled:opacity-50 cursor-pointer"
+            >
+              {loading ? "Entrando..." : "Entrar"}
+            </button>
+          </form>
+
+          <div className="mt-8 text-center text-sm text-gray-500 border-t border-gray-100 pt-6">
+            Ainda não é organizadora?{" "}
+            <Link href="/organizador" className="font-bold text-[#E35336] hover:underline">
+              Cadastre-se aqui
+            </Link>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}

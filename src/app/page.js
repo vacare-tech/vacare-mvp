@@ -343,16 +343,22 @@ export default function Home() {
             </div>
             <div>
               <h5 className="font-bold text-[#E35336] mb-3">Parcerias</h5>
-              <ul className="space-y-2 text-sm">
+              <ul className="space-y-2 text-sm mb-4">
                 <li>
                   <Link
                     href="/organizador"
-                    className="font-bold text-[#FF7E70] hover:text-[#E35336]"
+                    className="font-bold text-[#324855] hover:text-[#E35336]"
                   >
                     + Seja um Organizador
                   </Link>
                 </li>
               </ul>
+              <Link
+                href="/organizador/login"
+                className="inline-block bg-[#324855] hover:bg-[#E35336] text-white px-4 py-2 rounded-lg text-xs font-bold transition shadow-sm"
+              >
+                Área de Organizadores
+              </Link>
             </div>
             <div>
               <h5 className="font-bold text-[#E35336] mb-3">Atendimento</h5>
