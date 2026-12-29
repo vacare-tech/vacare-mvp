@@ -11,6 +11,7 @@ export default function ContatoPage() {
   const [mensagem, setMensagem] = useState('');
   const [enviado, setEnviado] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -20,25 +21,28 @@ export default function ContatoPage() {
     }
 
     setLoading(true);
+    setErrorMsg('');
     try {
+      const mensagemCompleta = `[Assunto: ${assunto}] ${mensagem}`;
       const { error } = await supabase.from('mensagens_contato').insert([
         {
           nome,
           email,
-          assunto,
-          mensagem,
-          created_at: new Date().toISOString(),
+          mensagem: mensagemCompleta,
         }
       ]);
 
       if (error) {
         console.error('Erro Supabase contato:', error);
+        setErrorMsg(error.message);
+      } else {
+        setEnviado(true);
       }
     } catch (err) {
       console.error('Erro:', err);
+      setErrorMsg(err.message || 'Erro inesperado ao enviar mensagem.');
     } finally {
       setLoading(false);
-      setEnviado(true);
     }
   };
 
@@ -106,6 +110,7 @@ export default function ContatoPage() {
                     setNome('');
                     setEmail('');
                     setMensagem('');
+                    setErrorMsg('');
                   }}
                   className="bg-[#E35336] text-white font-bold px-6 py-2.5 rounded-lg hover:bg-[#c84126] transition text-sm cursor-pointer"
                 >
@@ -115,6 +120,12 @@ export default function ContatoPage() {
             ) : (
               <form onSubmit={handleSubmit} className="space-y-5">
                 <h3 className="text-xl font-bold text-[#324855] mb-4">Envie sua mensagem</h3>
+
+                {errorMsg && (
+                  <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-xs font-semibold">
+                    {errorMsg}
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-bold text-gray-600 mb-1">Seu Nome Completo *</label>

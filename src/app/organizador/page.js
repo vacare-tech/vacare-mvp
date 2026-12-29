@@ -8,41 +8,42 @@ export default function Organizador() {
   const [mostrarForm, setMostrarForm] = useState(false);
   const [nome, setNome] = useState('');
   const [email, setEmail] = useState('');
-  const [telefone, setTelefone] = useState('');
+  const [whatsapp, setWhatsapp] = useState('');
   const [cidade, setCidade] = useState('');
   const [experiencia, setExperiencia] = useState('');
   const [enviado, setEnviado] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!nome || !email || !telefone) {
+    if (!nome || !email || !whatsapp) {
       alert('Por favor, preencha os campos obrigatórios.');
       return;
     }
 
     setLoading(true);
+    setErrorMsg('');
     try {
       const { error } = await supabase.from('organizadores').insert([
         {
           nome,
           email,
-          telefone,
+          whatsapp,
           cidade,
           experiencia,
-          created_at: new Date().toISOString(),
         }
       ]);
 
       if (error) {
         console.error('Erro Supabase:', error);
-        alert('Erro ao salvar no Supabase: ' + error.message);
+        setErrorMsg(error.message);
       } else {
         setEnviado(true);
       }
     } catch (err) {
       console.error('Erro:', err);
-      setEnviado(true);
+      setErrorMsg(err.message || 'Erro inesperado ao salvar.');
     } finally {
       setLoading(false);
     }
@@ -88,9 +89,10 @@ export default function Organizador() {
                   setMostrarForm(false);
                   setNome('');
                   setEmail('');
-                  setTelefone('');
+                  setWhatsapp('');
                   setCidade('');
                   setExperiencia('');
+                  setErrorMsg('');
                 }}
                 className="bg-[#E35336] text-white px-6 py-2.5 rounded-full font-bold text-sm hover:bg-[#c84126] transition cursor-pointer"
               >
@@ -108,6 +110,12 @@ export default function Organizador() {
             <form onSubmit={handleSubmit} className="text-left space-y-4 pt-4 border-t border-gray-100">
               <h3 className="text-xl font-bold text-[#324855] mb-2">Preencha seus dados de Organizadora</h3>
               
+              {errorMsg && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-xs font-semibold">
+                  {errorMsg}
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-bold text-gray-600 mb-1">Nome Completo *</label>
                 <input
@@ -133,12 +141,12 @@ export default function Organizador() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-gray-600 mb-1">WhatsApp / Telefone *</label>
+                <label className="block text-xs font-bold text-gray-600 mb-1">WhatsApp *</label>
                 <input
                   type="text"
                   required
-                  value={telefone}
-                  onChange={(e) => setTelefone(e.target.value)}
+                  value={whatsapp}
+                  onChange={(e) => setWhatsapp(e.target.value)}
                   placeholder="(31) 99999-9999"
                   className="w-full border border-gray-300 rounded-lg px-3.5 py-3 text-sm focus:outline-none focus:border-[#E35336]"
                 />
