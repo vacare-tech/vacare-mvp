@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import { supabase } from "@/lib/supabase";
+import { traduzirErroAuth } from "@/lib/traduzirErroAuth";
 
 export default function CadastroPage() {
   const router = useRouter();
@@ -41,6 +42,7 @@ export default function CadastroPage() {
       if (authError) {
         // Log internal error securely without exposing raw message to user
         console.error("Auth signUp error:", authError.message);
+        throw authError;
       }
 
       // Neutral messaging to prevent user enumeration / exposing raw error or existence
@@ -49,7 +51,7 @@ export default function CadastroPage() {
       );
     } catch (err) {
       console.error("Cadastro unexpected error:", err);
-      setError("Ocorreu um erro ao processar o cadastro. Tente novamente mais tarde.");
+      setError(traduzirErroAuth(err));
     } finally {
       setLoading(false);
     }

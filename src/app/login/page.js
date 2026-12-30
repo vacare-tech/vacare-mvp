@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import { supabase } from "@/lib/supabase";
+import { traduzirErroAuth } from "@/lib/traduzirErroAuth";
 
 function LoginForm() {
   const router = useRouter();
@@ -30,12 +31,12 @@ function LoginForm() {
 
       if (authError) {
         console.error("Auth login error:", authError.message);
-        throw new Error("E-mail ou senha inválidos.");
+        throw authError;
       }
 
       router.push(nextUrl);
     } catch (err) {
-      setError("E-mail ou senha inválidos.");
+      setError(traduzirErroAuth(err));
     } finally {
       setLoading(false);
     }

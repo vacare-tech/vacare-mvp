@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import { supabase } from "@/lib/supabase";
+import { traduzirErroAuth } from "@/lib/traduzirErroAuth";
 
 export default function RedefinirSenhaPage() {
   const router = useRouter();
@@ -92,7 +93,7 @@ export default function RedefinirSenhaPage() {
       });
 
       if (updateError) {
-        throw new Error(updateError.message);
+        throw updateError;
       }
 
       await supabase.auth.signOut();
@@ -102,7 +103,7 @@ export default function RedefinirSenhaPage() {
         router.push("/login");
       }, 3000);
     } catch (err) {
-      setError(err.message || "Ocorreu um erro ao atualizar a senha. Tente novamente.");
+      setError(traduzirErroAuth(err));
     } finally {
       setLoading(false);
     }

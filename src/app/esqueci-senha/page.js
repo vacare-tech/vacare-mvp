@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import { supabase } from "@/lib/supabase";
+import { traduzirErroAuth } from "@/lib/traduzirErroAuth";
 
 export default function EsqueciSenhaPage() {
   const [email, setEmail] = useState("");
@@ -24,25 +25,12 @@ export default function EsqueciSenhaPage() {
 
       if (resetError) {
         console.error("Reset password error:", resetError.message);
-        const msg = resetError.message.toLowerCase();
-        if (
-          msg.includes("rate limit") ||
-          msg.includes("over_email_send_rate_limit") ||
-          msg.includes("too many requests")
-        ) {
-          throw new Error(
-            "Muitos pedidos de envio de e-mail recentes. Aguarde alguns minutos antes de tentar novamente."
-          );
-        }
-        throw new Error(resetError.message);
+        throw resetError;
       }
 
       setSuccess(true);
     } catch (err) {
-      setError(
-        err.message ||
-          "Ocorreu um erro ao solicitar a recuperação de senha. Tente novamente mais tarde."
-      );
+      setError(traduzirErroAuth(err));
     } finally {
       setLoading(false);
     }
