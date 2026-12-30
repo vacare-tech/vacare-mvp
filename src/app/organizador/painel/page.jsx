@@ -1,0 +1,527 @@
+'use client';
+
+import { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import Navbar from '@/components/Navbar';
+import { supabase } from '@/lib/supabase';
+
+function formatarMoeda(valor) {
+  return Number(valor || 0).toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL',
+  });
+}
+
+function formatarData(dataStr) {
+  if (!dataStr) return '-';
+  const partes = String(dataStr).split('T')[0].split('-');
+  if (partes.length !== 3) return dataStr;
+  return `${partes[2]}/${partes[1]}/${partes[0]}`;
+}
+
+export default function PainelOrganizador() {
+  const router = useRouter();
+  const [loading, setLoading] = useState(true);
+  const [erro, setErro] = useState('');
+  const [org, setOrg] = useState(null);
+  const [excursoes, setExcursoes] = useState([]);
+  const [custosPorExcursao, setCustosPorExcursao] = useState({});
+  const [passageirosPorExcursao, setPassageirosPorExcursao] = useState({});
+  const [filtroStatus, setFiltroStatus] = useState('todas');
+  const [copiadoId, setCopiadoId] = useState(null);
+
+  useEffect(() => {
+    async function carregarPainel() {
+      try {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+
+        if (!session?.user) {
+          router.push('/login');
+          return;
+        }
+
+        const { data: orgData, error: orgError } = await supabase
+          .from('organizadores')
+          .select('id, user_id, nome, cidade, status')
+          .eq('user_id', session.user.id)
+          .maybeSingle();
+
+        if (orgError) throw orgError;
+
+        if (!orgData) {
+          router.push('/organizador');
+          return;
+        }
+
+        setOrg(orgData);
+
+        if (orgData.status !== 'aprovado') {
+          return;
+        }
+
+        const { data: excursoesData, error: excError } = await supabase
+          .from('excursoes')
+          .select('*')
+          .eq('organizador_id', orgData.id)
+          .order('data_ida', { ascending: true });
+
+        if (excError) throw excError;
+
+        const listaExcursoes = excursoesData || [];
+        setExcursoes(listaExcursoes);
+
+        if (listaExcursoes.length > 0) {
+          const ids = listaExcursoes.map((e) => e.id);
+
+          const [custosRes, passageirosRes] = await Promise.all([
+            supabase
+              .from('excursao_custos')
+              .select('id, excursao_id, tipo, valor')
+              .in('excursao_id', ids),
+            supabase
+              .from('excursao_passageiros')
+              .select('id, excursao_id, valor_pago, status_pagamento')
+              .in('excursao_id', ids),
+          ]);
+
+          if (custosRes.error) throw custosRes.error;
+          if (passageirosRes.error) throw passageirosRes.error;
+
+          const mapaCustos = {};
+          for (const item of custosRes.data || []) {
+            if (!mapaCustos[item.excursao_id]) mapaCustos[item.excursao_id] = [];
+            mapaCustos[item.excursao_id].push(item);
+          }
+
+          const mapaPassageiros = {};
+          for (const item of passageirosRes.data || []) {
+            if (!mapaPassageiros[item.excursao_id]) mapaPassageiros[item.excursao_id] = [];
+            mapaPassageiros[item.excursao_id].push(item);
+          }
+
+          setCustosPorExcursao(mapaCustos);
+          setPassageirosPorExcursao(mapaPassageiros);
+        }
+      } catch (err) {
+        console.error('Erro ao carregar painel do organizador:', err);
+        setErro('Não foi possível carregar os dados do painel. Tente recarregar a página.');
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    carregarPainel();
+  }, [router]);
+
+  async function copiarLink(excursaoId) {
+    try {
+      const url = `${window.location.origin}/excursoes/${excursaoId}`;
+      await navigator.clipboard.writeText(url);
+      setCopiadoId(excursaoId);
+      setTimeout(() => setCopiadoId(null), 2000);
+    } catch (err) {
+      console.error('Erro ao copiar link:', err);
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#F8F8F8] font-sans text-[#324855]">
+        <Navbar />
+        <div className="flex justify-center items-center py-24">
+          <p className="text-sm font-semibold text-gray-500">Carregando painel...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (org?.status === 'pendente') {
+    return (
+      <div className="min-h-screen bg-[#F8F8F8] font-sans text-[#324855]">
+        <Navbar />
+        <main className="max-w-lg mx-auto px-4 py-16">
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-8 text-center">
+            <span className="inline-block bg-amber-100 text-amber-800 text-xs font-bold uppercase tracking-wider px-3 py-1 rounded-full mb-4">
+              Cadastro em análise
+            </span>
+            <h1 className="text-2xl font-extrabold text-[#324855] mb-3">
+              Recebemos sua solicitação!
+            </h1>
+            <p className="text-sm text-gray-600 leading-relaxed mb-6">
+              Nossa equipe está analisando seu perfil de organizador. Assim que for aprovado,
+              você poderá criar e gerenciar suas excursões por aqui.
+            </p>
+            <div className="bg-[#F8F8F8] rounded-xl p-4 text-left text-sm space-y-1 mb-6 border border-gray-100">
+              <p>
+                <span className="text-gray-500">Nome:</span>{' '}
+                <strong className="text-[#324855]">{org.nome}</strong>
+              </p>
+              {org.cidade && (
+                <p>
+                  <span className="text-gray-500">Cidade:</span>{' '}
+                  <strong className="text-[#324855]">{org.cidade}</strong>
+                </p>
+              )}
+            </div>
+            <Link
+              href="/"
+              className="inline-block bg-[#324855] hover:bg-[#E35336] text-white text-sm font-bold px-6 py-3 rounded-xl transition"
+            >
+              Voltar para a página inicial
+            </Link>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (org?.status === 'rejeitado') {
+    return (
+      <div className="min-h-screen bg-[#F8F8F8] font-sans text-[#324855]">
+        <Navbar />
+        <main className="max-w-lg mx-auto px-4 py-16">
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-8 text-center">
+            <span className="inline-block bg-red-100 text-red-700 text-xs font-bold uppercase tracking-wider px-3 py-1 rounded-full mb-4">
+              Solicitação não aprovada
+            </span>
+            <h1 className="text-2xl font-extrabold text-[#324855] mb-3">
+              Não foi possível aprovar seu cadastro
+            </h1>
+            <p className="text-sm text-gray-600 leading-relaxed mb-6">
+              Se quiser entender o motivo ou enviar informações adicionais sobre suas excursões,
+              fale com a equipe da Vacare.
+            </p>
+            <div className="flex flex-col sm:flex-row gap-3 justify-center">
+              <Link
+                href="/contato"
+                className="bg-[#E35336] hover:bg-[#c84126] text-white text-sm font-bold px-6 py-3 rounded-xl transition"
+              >
+                Falar com a equipe
+              </Link>
+              <Link
+                href="/"
+                className="border border-gray-200 hover:bg-gray-50 text-[#324855] text-sm font-bold px-6 py-3 rounded-xl transition"
+              >
+                Voltar à home
+              </Link>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  // Métricas gerais do organizador
+  const excursoesPublicadas = excursoes.filter((e) => e.status === 'publicada').length;
+  const todosPassageirosAtivos = Object.values(passageirosPorExcursao)
+    .flat()
+    .filter((p) => p.status_pagamento !== 'cancelado');
+  const totalPassageirosAtivos = todosPassageirosAtivos.length;
+  const receitaRecebida = todosPassageirosAtivos.reduce(
+    (acc, p) => acc + Number(p.valor_pago || 0),
+    0
+  );
+
+  const excursoesFiltradas = excursoes.filter((e) => {
+    if (filtroStatus === 'todas') return true;
+    return e.status === filtroStatus;
+  });
+
+  const abas = [
+    { id: 'todas', label: 'Todas', count: excursoes.length },
+    {
+      id: 'publicada',
+      label: 'Publicadas',
+      count: excursoes.filter((e) => e.status === 'publicada').length,
+    },
+    {
+      id: 'rascunho',
+      label: 'Rascunhos',
+      count: excursoes.filter((e) => e.status === 'rascunho').length,
+    },
+    {
+      id: 'encerrada',
+      label: 'Encerradas',
+      count: excursoes.filter((e) => e.status === 'encerrada').length,
+    },
+  ];
+
+  const badgeStatus = {
+    publicada: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    rascunho: 'bg-amber-50 text-amber-700 border-amber-200',
+    encerrada: 'bg-gray-100 text-gray-600 border-gray-200',
+  };
+
+  const labelStatus = {
+    publicada: 'Publicada',
+    rascunho: 'Rascunho',
+    encerrada: 'Encerrada',
+  };
+
+  return (
+    <div className="min-h-screen bg-[#F8F8F8] font-sans text-[#324855]">
+      <Navbar />
+
+      <main className="max-w-6xl mx-auto px-4 py-10">
+        {/* Cabeçalho */}
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-8">
+          <div>
+            <div className="flex flex-wrap items-center gap-2.5 mb-1">
+              <span className="bg-[#FFD0C7]/70 text-[#E35336] text-[11px] font-bold uppercase tracking-wider px-3 py-1 rounded-full">
+                Organizador aprovado
+              </span>
+            </div>
+            <h1 className="text-3xl font-extrabold text-[#324855]">
+              Olá, {org?.nome?.split(' ')[0] || 'Organizador'}
+            </h1>
+            <p className="text-sm text-gray-500 mt-1">
+              Gerencie suas excursões, custos, Magic Number e passageiros em um só lugar.
+            </p>
+          </div>
+
+          <Link
+            href="/organizador/excursoes/nova"
+            className="inline-flex items-center justify-center bg-[#E35336] hover:bg-[#c84126] text-white font-bold text-sm px-6 py-3.5 rounded-xl shadow-sm transition cursor-pointer"
+          >
+            + Nova excursão
+          </Link>
+        </div>
+
+        {erro && (
+          <div className="mb-6 bg-red-50 border border-red-200 text-red-700 text-sm font-medium rounded-xl p-4">
+            {erro}
+          </div>
+        )}
+
+        {/* 3 Cards de Resumo */}
+        <section className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+            <p className="text-xs font-bold uppercase tracking-wider text-gray-400">
+              Excursões publicadas
+            </p>
+            <p className="text-3xl font-extrabold text-[#324855] mt-2">
+              {excursoesPublicadas}
+            </p>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+            <p className="text-xs font-bold uppercase tracking-wider text-gray-400">
+              Passageiros ativos
+            </p>
+            <p className="text-3xl font-extrabold text-[#324855] mt-2">
+              {totalPassageirosAtivos}
+            </p>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+            <p className="text-xs font-bold uppercase tracking-wider text-gray-400">
+              Receita recebida
+            </p>
+            <p className="text-3xl font-extrabold text-[#E35336] mt-2">
+              {formatarMoeda(receitaRecebida)}
+            </p>
+          </div>
+        </section>
+
+        {/* Abas de filtro */}
+        <div className="flex flex-wrap items-center gap-2 mb-6">
+          {abas.map((aba) => {
+            const ativa = filtroStatus === aba.id;
+            return (
+              <button
+                key={aba.id}
+                type="button"
+                onClick={() => setFiltroStatus(aba.id)}
+                className={`px-4 py-2 rounded-full text-xs font-bold transition cursor-pointer ${
+                  ativa
+                    ? 'bg-[#324855] text-white shadow-sm'
+                    : 'bg-white text-gray-600 border border-gray-200 hover:border-[#324855]/40'
+                }`}
+              >
+                {aba.label} ({aba.count})
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Lista de Excursões ou Estado Vazio */}
+        {excursoes.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-12 text-center">
+            <h2 className="text-xl font-extrabold text-[#324855] mb-2">
+              Você ainda não cadastrou nenhuma excursão
+            </h2>
+            <p className="text-sm text-gray-500 max-w-md mx-auto mb-6">
+              Crie sua primeira viagem para calcular o Magic Number, controlar custos e
+              organizar a lista de passageiros sem depender de planilhas.
+            </p>
+            <Link
+              href="/organizador/excursoes/nova"
+              className="inline-block bg-[#E35336] hover:bg-[#c84126] text-white font-bold text-sm px-6 py-3.5 rounded-xl shadow-sm transition"
+            >
+              + Criar primeira excursão
+            </Link>
+          </div>
+        ) : excursoesFiltradas.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-10 text-center">
+            <p className="text-sm font-semibold text-gray-500">
+              Nenhuma excursão encontrada neste filtro.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            {excursoesFiltradas.map((exc) => {
+              const custos = custosPorExcursao[exc.id] || [];
+              const passageirosAtivos = (passageirosPorExcursao[exc.id] || []).filter(
+                (p) => p.status_pagamento !== 'cancelado'
+              );
+              const ativos = passageirosAtivos.length;
+              const vagasTotais = Number(exc.vagas_totais || exc.vagas_disponiveis || 40);
+              const pctOcupacao = Math.min(100, Math.round((ativos / vagasTotais) * 100));
+
+              const custoFixo = custos
+                .filter((c) => c.tipo === 'fixo')
+                .reduce((acc, c) => acc + Number(c.valor || 0), 0);
+              const custoVar = custos
+                .filter((c) => c.tipo === 'variavel')
+                .reduce((acc, c) => acc + Number(c.valor || 0), 0);
+              const preco = Number(exc.preco || 0);
+              const margem = preco - custoVar;
+
+              const temCustos = custos.length > 0;
+              const magicNumber =
+                temCustos && margem > 0
+                  ? custoFixo === 0
+                    ? 0
+                    : Math.ceil(custoFixo / margem)
+                  : null;
+              const viagemPaga = magicNumber !== null && ativos >= magicNumber;
+              const pctMagic =
+                magicNumber !== null && vagasTotais > 0
+                  ? Math.min(100, Math.round((magicNumber / vagasTotais) * 100))
+                  : null;
+
+              return (
+                <article
+                  key={exc.id}
+                  className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 flex flex-col justify-between gap-5"
+                >
+                  <div>
+                    {/* Badges de status e visibilidade */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span
+                          className={`text-[11px] font-bold px-2.5 py-1 rounded-full border ${
+                            badgeStatus[exc.status] || badgeStatus.publicada
+                          }`}
+                        >
+                          {labelStatus[exc.status] || exc.status}
+                        </span>
+                        <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#F8F8F8] text-[#324855] border border-gray-200">
+                          {exc.visibilidade === 'link' ? 'Só por link' : 'Pública'}
+                        </span>
+                      </div>
+                      <span className="text-lg font-extrabold text-[#E35336]">
+                        {formatarMoeda(preco)}
+                      </span>
+                    </div>
+
+                    {/* Título e rota */}
+                    <h2 className="text-xl font-extrabold text-[#324855] leading-snug">
+                      {exc.titulo}
+                    </h2>
+                    <p className="text-sm text-gray-600 mt-1">
+                      {exc.origem} <span className="text-[#E35336] font-bold">→</span>{' '}
+                      <strong className="text-[#324855]">{exc.destino}</strong>
+                    </p>
+                    <p className="text-xs font-medium text-gray-500 mt-1.5">
+                      {formatarData(exc.data_ida)} até {formatarData(exc.data_volta)}
+                    </p>
+
+                    {/* Ocupação e Termômetro do Magic Number */}
+                    <div className="mt-5 p-4 rounded-xl bg-[#F8F8F8] border border-gray-100">
+                      <div className="flex items-center justify-between text-xs font-bold mb-2">
+                        <span className="text-[#324855]">
+                          Ocupação: {ativos} / {vagasTotais} vagas
+                        </span>
+                        <span className="text-gray-500">{pctOcupacao}%</span>
+                      </div>
+
+                      <div className="relative w-full h-2.5 bg-gray-200 rounded-full overflow-visible">
+                        <div
+                          className={`h-full rounded-full transition-all ${
+                            !temCustos
+                              ? 'bg-[#324855]'
+                              : margem <= 0
+                              ? 'bg-red-500'
+                              : viagemPaga
+                              ? 'bg-emerald-500'
+                              : 'bg-amber-400'
+                          }`}
+                          style={{ width: `${pctOcupacao}%` }}
+                        />
+                        {pctMagic !== null && magicNumber <= vagasTotais && magicNumber > 0 && (
+                          <div
+                            title={`Magic Number: ${magicNumber} passageiros`}
+                            className="absolute -top-1 w-0.5 h-4 bg-[#324855]"
+                            style={{ left: `${pctMagic}%` }}
+                          />
+                        )}
+                      </div>
+
+                      <div className="mt-2.5 text-xs font-semibold">
+                        {!temCustos ? (
+                          <p className="text-gray-500">
+                            Adicione custos no painel da viagem para calcular o Magic Number.
+                          </p>
+                        ) : margem <= 0 ? (
+                          <p className="text-red-600">
+                            Preço menor ou igual ao custo variável ({formatarMoeda(custoVar)}).
+                          </p>
+                        ) : viagemPaga ? (
+                          <p className="text-emerald-700">
+                            Viagem paga! Entrou no lucro (Magic Number: {magicNumber}).
+                          </p>
+                        ) : magicNumber > vagasTotais ? (
+                          <p className="text-red-600">
+                            Atenção: precisa de {magicNumber} pagantes para empatar, mas só há{' '}
+                            {vagasTotais} vagas.
+                          </p>
+                        ) : (
+                          <p className="text-amber-700">
+                            Faltam {magicNumber - ativos}{' '}
+                            {magicNumber - ativos === 1 ? 'passageiro' : 'passageiros'} para a
+                            viagem se pagar (Magic Number: {magicNumber}).
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Ações do card */}
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <Link
+                      href={`/organizador/excursoes/${exc.id}`}
+                      className="flex-1 text-center bg-[#324855] hover:bg-[#E35336] text-white text-xs font-bold py-3 px-4 rounded-xl transition"
+                    >
+                      Gerenciar excursão
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => copiarLink(exc.id)}
+                      className="border border-gray-200 hover:border-[#324855] text-[#324855] text-xs font-bold py-3 px-4 rounded-xl transition cursor-pointer"
+                    >
+                      {copiadoId === exc.id ? 'Copiado!' : 'Copiar link'}
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}

@@ -81,12 +81,63 @@ export default function Home() {
   useEffect(() => {
     async function fetchExcursoes() {
       try {
-        const { data, error } = await supabase.from("excursoes").select("*");
+        const { data, error } = await supabase
+          .from("excursoes")
+          .select("*")
+          .eq("status", "publicada")
+          .eq("visibilidade", "publica")
+          .order("data_ida", { ascending: true });
+
         if (!error && data && data.length > 0) {
-          setPacotes(data);
+          const normalizadas = data.map((item) => {
+            let diariasTexto = item.diarias;
+            if (!diariasTexto && item.data_ida && item.data_volta) {
+              const ida = new Date(`${item.data_ida}T00:00:00`);
+              const volta = new Date(`${item.data_volta}T00:00:00`);
+              const diff = Math.round((volta - ida) / (1000 * 60 * 60 * 24));
+              diariasTexto =
+                diff <= 0
+                  ? "Bate-volta"
+                  : `${diff} ${diff === 1 ? "diária" : "diárias"}`;
+            }
+
+            const precoNum = Number(item.preco);
+            const precoFormatado = Number.isFinite(precoNum)
+              ? precoNum.toLocaleString("pt-BR", {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })
+              : item.preco;
+
+            return {
+              ...item,
+              embarque: item.embarque || item.origem || "A definir",
+              imagem:
+                item.imagem ||
+                item.imagem_url ||
+                "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=600&q=80",
+              organizadora:
+                item.organizadora || item.organizador_nome || "Organizador Vacare",
+              diarias: diariasTexto || "Várias diárias",
+              hotel: item.hotel || "A confirmar com a organizadora",
+              passeio_grupo:
+                item.passeio_grupo || "Sim (Grupo acompanhado pela organizadora)",
+              seguro_valor: item.seguro_valor || "A consultar",
+              atividades:
+                item.atividades ||
+                item.descricao ||
+                "Consulte o roteiro completo com a organizadora.",
+              preco: precoFormatado,
+            };
+          });
+
+          setPacotes(normalizadas);
         }
       } catch (err) {
-        console.error("Erro ao buscar excursoes do Supabase, usando fallback:", err);
+        console.error(
+          "Erro ao buscar excursoes do Supabase, usando fallback:",
+          err
+        );
       } finally {
         setLoading(false);
       }
@@ -99,7 +150,8 @@ export default function Home() {
       ? (p.embarque || "").toLowerCase().includes(origem.toLowerCase())
       : true;
     const matchDestino = destino
-      ? (p.destino || "").toLowerCase().includes(destino.toLowerCase())
+      ? (p.destino || "").toLowerCase().includes(destino.toLowerCase()) ||
+        (p.titulo || "").toLowerCase().includes(destino.toLowerCase())
       : true;
     return matchOrigem && matchDestino;
   });
@@ -169,7 +221,11 @@ export default function Home() {
           <h3 className="text-2xl font-bold text-[#324855]">
             Experiências Disponíveis ({pacotesFiltrados.length})
           </h3>
-          {loading && <span className="text-xs text-gray-400">Carregando do Supabase...</span>}
+          {loading && (
+            <span className="text-xs text-gray-400">
+              Carregando do Supabase...
+            </span>
+          )}
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -181,12 +237,15 @@ export default function Home() {
             >
               <div className="relative h-56">
                 <img
-                  src={pacote.imagem || "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=600&q=80"}
-                  alt={pacote.destino}
+                  src={
+                    pacote.imagem ||
+                    "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=600&q=80"
+                  }
+                  alt={pacote.titulo || pacote.destino}
                   className="w-full h-full object-cover"
                 />
                 <span className="absolute top-3.5 left-3.5 bg-[#324855]/90 text-white px-3 py-1.5 rounded-full text-[11px] font-semibold uppercase tracking-wide">
-                  {pacote.categoria || "Excursão Feminina"}
+                  {pacote.categoria || "Excursão Vacare"}
                 </span>
                 <span className="absolute bottom-3.5 right-3.5 bg-[#FF7E70] text-white px-3 py-1 rounded-md text-xs font-bold">
                   {pacote.diarias || "Várias diárias"}
@@ -195,10 +254,11 @@ export default function Home() {
 
               <div className="p-5 flex-1 flex flex-col">
                 <h4 className="text-xl font-bold text-[#E35336] mb-1.5">
-                  {pacote.destino}
+                  {pacote.titulo || pacote.destino}
                 </h4>
                 <p className="text-xs text-gray-500 mb-3">
-                  Embarques: <strong className="text-[#324855]">{pacote.embarque}</strong>
+                  Embarques:{" "}
+                  <strong className="text-[#324855]">{pacote.embarque}</strong>
                 </p>
                 <p className="text-sm text-gray-600 leading-relaxed mb-5 flex-1">
                   {pacote.descricao}
@@ -235,7 +295,8 @@ export default function Home() {
           >
             <div className="bg-[#E35336] text-white p-5 flex justify-between items-center">
               <h5 className="font-bold text-xl">
-                Roteiro Detalhado: {pacoteSelecionado.destino}
+                Roteiro Detalhado:{" "}
+                {pacoteSelecionado.titulo || pacoteSelecionado.destino}
               </h5>
               <button
                 onClick={() => setPacoteSelecionado(null)}
@@ -252,18 +313,24 @@ export default function Home() {
                 </h6>
                 <ul className="space-y-2 text-sm text-gray-600">
                   <li>
+                    <strong>Destino:</strong> {pacoteSelecionado.destino}
+                  </li>
+                  <li>
                     <strong>Duração:</strong> {pacoteSelecionado.diarias}
                   </li>
                   <li>
                     <strong>Hospedagem:</strong> {pacoteSelecionado.hotel}
                   </li>
                   <li>
-                    <strong>Passeio em Grupo:</strong> {pacoteSelecionado.passeio_grupo}
+                    <strong>Passeio em Grupo:</strong>{" "}
+                    {pacoteSelecionado.passeio_grupo}
                   </li>
                   <li>
-                    <strong>Seguro Viagem Incluso:</strong> Cobertura até{" "}
+                    <strong>Seguro Viagem Incluso:</strong>{" "}
                     <span className="font-bold text-[#324855]">
-                      R$ {pacoteSelecionado.seguro_valor}
+                      {pacoteSelecionado.seguro_valor === "A consultar"
+                        ? "A consultar"
+                        : `Cobertura até R$ ${pacoteSelecionado.seguro_valor}`}
                     </span>
                   </li>
                 </ul>
@@ -288,13 +355,17 @@ export default function Home() {
                   <div className="w-full bg-gray-200 h-2 rounded-full overflow-hidden mb-2">
                     <div
                       className="bg-[#FF7E70] h-full rounded-full"
-                      style={{ width: pacoteSelecionado.reputacao_pct || "100%" }}
+                      style={{
+                        width: pacoteSelecionado.reputacao_pct || "100%",
+                      }}
                     />
                   </div>
                   <div className="flex justify-between items-center text-xs text-gray-500 mb-4">
                     <span>
                       Avaliações Positivas:{" "}
-                      <strong>{pacoteSelecionado.reputacao_pct || "100%"}</strong>
+                      <strong>
+                        {pacoteSelecionado.reputacao_pct || "100%"}
+                      </strong>
                     </span>
                     <span className="text-amber-500">
                       {"★".repeat(pacoteSelecionado.reputacao_estrelas || 5)}
@@ -302,7 +373,8 @@ export default function Home() {
                   </div>
 
                   <div className="p-3 rounded-lg bg-[#F8F8F8] border border-gray-200 text-xs text-gray-600">
-                    Organizadora com identidade e histórico validados pelo ecossistema Vacare Tech.
+                    Organizadora com identidade e histórico validados pelo
+                    ecossistema Vacare Tech.
                   </div>
                 </div>
 
@@ -375,7 +447,8 @@ export default function Home() {
                 Vacare
               </span>
               <p className="text-xs text-gray-500 mt-2">
-                Tecnologia para aproximar pessoas e destinos com total segurança.
+                Tecnologia para aproximar pessoas e destinos com total
+                segurança.
               </p>
             </div>
           </div>

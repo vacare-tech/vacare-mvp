@@ -23,7 +23,6 @@ export default function MinhaConta() {
         const currentUser = session.user;
         setUser(currentUser);
 
-        // Check if user has an organizadores record
         const { data: orgData } = await supabase
           .from('organizadores')
           .select('status')
@@ -34,7 +33,7 @@ export default function MinhaConta() {
           setOrgRecord(orgData);
         }
       } catch (err) {
-        console.error("Erro ao carregar dados da conta:", err);
+        console.error('Erro ao carregar dados da conta:', err);
       } finally {
         setLoading(false);
       }
@@ -53,9 +52,12 @@ export default function MinhaConta() {
     );
   }
 
+  const isOrganizadorAprovado = orgRecord?.status === 'aprovado';
+  const organizadorHref = isOrganizadorAprovado ? '/organizador/painel' : '/organizador';
+
   const organizadorSubtitle = orgRecord
-    ? orgRecord.status === 'aprovado'
-      ? 'Organizador aprovado'
+    ? isOrganizadorAprovado
+      ? 'Gerencie suas excursões, custos e passageiros'
       : orgRecord.status === 'pendente'
       ? 'Solicitação pendente'
       : `Status: ${orgRecord.status}`
@@ -64,14 +66,13 @@ export default function MinhaConta() {
   return (
     <div className="min-h-screen bg-[#F8F8F8] font-sans text-[#324855]">
       <Navbar />
-      
+
       <main className="max-w-xl mx-auto px-4 py-12">
         <h1 className="text-3xl font-extrabold text-[#324855] mb-8 text-center md:text-left">
           Minha conta
         </h1>
 
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm divide-y divide-gray-100 overflow-hidden">
-          
           {/* Editar dados da conta */}
           <Link
             href="/minha-conta/dados"
@@ -125,7 +126,6 @@ export default function MinhaConta() {
               →
             </span>
           </Link>
-
         </div>
 
         <div className="mt-8">
@@ -135,7 +135,7 @@ export default function MinhaConta() {
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
             {/* Área do organizador */}
             <Link
-              href="/organizador"
+              href={organizadorHref}
               className="flex items-center justify-between p-6 hover:bg-gray-50 transition group"
             >
               <div>
