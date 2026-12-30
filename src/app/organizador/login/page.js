@@ -77,9 +77,17 @@ export default function OrganizadorLoginPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-[#324855] uppercase mb-1.5">
-                Senha
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-bold text-[#324855] uppercase">
+                  Senha
+                </label>
+                <Link
+                  href="/esqueci-senha"
+                  className="text-xs font-medium text-[#E35336] hover:underline"
+                >
+                  Esqueci minha senha
+                </Link>
+              </div>
               <input
                 type="password"
                 required
