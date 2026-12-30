@@ -24,6 +24,8 @@ export default function NovaExcursao() {
   const [status, setStatus] = useState('publicada');
   const [imagemUrl, setImagemUrl] = useState('');
   const [descricao, setDescricao] = useState('');
+  const [dataCorte, setDataCorte] = useState('');
+  const [valorSinal, setValorSinal] = useState('');
 
   useEffect(() => {
     async function verificarPermissao() {
@@ -66,6 +68,7 @@ export default function NovaExcursao() {
 
     const precoNum = Number(preco);
     const vagasNum = parseInt(vagasTotais, 10);
+    const valorSinalNum = valorSinal.trim() === '' ? null : Number(valorSinal);
 
     if (!titulo.trim() || !origem.trim() || !destino.trim()) {
       setErro('Preencha título, origem e destino da excursão.');
@@ -87,6 +90,13 @@ export default function NovaExcursao() {
       setErro('Informe um total de vagas válido maior que zero.');
       return;
     }
+    if (
+      valorSinalNum !== null &&
+      (!Number.isFinite(valorSinalNum) || valorSinalNum < 0)
+    ) {
+      setErro('Informe um valor de sinal válido maior ou igual a zero.');
+      return;
+    }
 
     setSalvando(true);
     try {
@@ -106,6 +116,8 @@ export default function NovaExcursao() {
           status,
           imagem_url: imagemUrl.trim() || null,
           descricao: descricao.trim() || null,
+          data_corte: dataCorte || null,
+          valor_sinal: valorSinalNum,
         },
       ]);
 
@@ -184,6 +196,34 @@ export default function NovaExcursao() {
                   placeholder="Ex: Belo Horizonte - MG"
                   className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#E35336]"
                 />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-bold text-[#324855] uppercase tracking-wider mb-1.5">
+                    Data de corte (opcional)
+                  </label>
+                  <input
+                    type="date"
+                    value={dataCorte}
+                    onChange={(e) => setDataCorte(e.target.value)}
+                    className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#E35336]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#324855] uppercase tracking-wider mb-1.5">
+                    Valor do sinal (R$) (opcional)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={valorSinal}
+                    onChange={(e) => setValorSinal(e.target.value)}
+                    placeholder="Ex: 50.00"
+                    className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#E35336]"
+                  />
+                </div>
               </div>
 
               <div>

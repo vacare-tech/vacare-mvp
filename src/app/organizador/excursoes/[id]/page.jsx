@@ -106,9 +106,12 @@ export default function CockpitExcursao() {
   const [editStatus, setEditStatus] = useState('publicada');
   const [editImagemUrl, setEditImagemUrl] = useState('');
   const [editDescricao, setEditDescricao] = useState('');
+  const [editDataCorte, setEditDataCorte] = useState('');
+  const [editValorSinal, setEditValorSinal] = useState('');
   const [salvandoEdicao, setSalvandoEdicao] = useState(false);
   const [erroEdicao, setErroEdicao] = useState('');
   const [sucessoEdicao, setSucessoEdicao] = useState('');
+  const [salvandoDecisao, setSalvandoDecisao] = useState(false);
 
   function preencherFormularioEdicao(exc) {
     setEditTitulo(exc.titulo || '');
@@ -122,6 +125,12 @@ export default function CockpitExcursao() {
     setEditStatus(exc.status || 'publicada');
     setEditImagemUrl(exc.imagem_url || '');
     setEditDescricao(exc.descricao || '');
+    setEditDataCorte(exc.data_corte ? String(exc.data_corte).split('T')[0] : '');
+    setEditValorSinal(
+      exc.valor_sinal !== null && exc.valor_sinal !== undefined
+        ? String(exc.valor_sinal)
+        : ''
+    );
   }
 
   useEffect(() => {
@@ -278,6 +287,8 @@ export default function CockpitExcursao() {
 
     const precoNum = Number(editPreco);
     const vagasNum = parseInt(editVagasTotais, 10);
+    const valorSinalNum =
+      editValorSinal.trim() === '' ? null : Number(editValorSinal);
 
     if (!editTitulo.trim() || !editOrigem.trim() || !editDestino.trim()) {
       setErroEdicao('Preencha título, origem e destino da excursão.');
@@ -297,6 +308,13 @@ export default function CockpitExcursao() {
     }
     if (!Number.isInteger(vagasNum) || vagasNum <= 0) {
       setErroEdicao('Informe um total de vagas válido maior que zero.');
+      return;
+    }
+    if (
+      valorSinalNum !== null &&
+      (!Number.isFinite(valorSinalNum) || valorSinalNum < 0)
+    ) {
+      setErroEdicao('Informe um valor de sinal válido maior ou igual a zero.');
       return;
     }
 
@@ -319,6 +337,8 @@ export default function CockpitExcursao() {
           status: editStatus,
           imagem_url: editImagemUrl.trim() || null,
           descricao: editDescricao.trim() || null,
+          data_corte: editDataCorte || null,
+          valor_sinal: valorSinalNum,
         })
         .eq('id', excursao.id)
         .select('*')
@@ -335,6 +355,35 @@ export default function CockpitExcursao() {
       setErroEdicao('Não foi possível salvar as alterações. Tente novamente.');
     } finally {
       setSalvandoEdicao(false);
+    }
+
+  }
+
+  async function handleDecisaoCorte(decisao) {
+    if (
+      decisao === 'cancelada' &&
+      !window.confirm('Cancelar esta viagem? Esta ação altera a decisão de corte.')
+    ) {
+      return;
+    }
+
+    setErroGeral('');
+    setSalvandoDecisao(true);
+    try {
+      const { data, error } = await supabase
+        .from('excursoes')
+        .update({ decisao_corte: decisao })
+        .eq('id', excursao.id)
+        .select('*')
+        .single();
+
+      if (error) throw error;
+      setExcursao(data);
+    } catch (err) {
+      console.error('Erro ao atualizar decisão de corte:', err);
+      setErroGeral('Não foi possível atualizar a decisão de corte.');
+    } finally {
+      setSalvandoDecisao(false);
     }
   }
 
@@ -403,6 +452,19 @@ export default function CockpitExcursao() {
   const custoAtual = custoFixo + custoVar * ativos.length;
   const saldoAtual = receitaRecebida - custoAtual;
   const viagemPaga = magicNumber !== null && ativos.length >= magicNumber;
+  const diasParaCorte = excursao.data_corte
+    ? Math.ceil(
+        (new Date(`${String(excursao.data_corte).split('T')[0]}T23:59:59`) -
+          new Date()) /
+          86400000
+      )
+    : null;
+  const labelDecisaoCorte =
+    excursao.decisao_corte === 'confirmada'
+      ? 'Confirmada'
+      : excursao.decisao_corte === 'cancelada'
+      ? 'Cancelada'
+      : 'Aberta';
 
   const cenarios = [0.7, 0.85, 1].map((pct) => {
     const pagantes = Math.round(vagasTotais * pct);
@@ -487,6 +549,46 @@ export default function CockpitExcursao() {
             </div>
           </div>
         </header>
+
+        {excursao.data_corte && (
+          <section className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 mb-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-gray-400">
+                Data de corte
+              </p>
+              <p className="text-sm font-extrabold text-[#324855] mt-1">
+                {formatarData(excursao.data_corte)}
+                <span className="text-xs font-semibold text-gray-500 ml-2">
+                  {diasParaCorte !== null && diasParaCorte >= 0
+                    ? `${diasParaCorte} ${diasParaCorte === 1 ? 'dia restante' : 'dias restantes'}`
+                    : 'Prazo vencido'}
+                </span>
+              </p>
+              <p className="text-xs text-gray-500 mt-1">
+                Sinal não reembolsável após o corte. Status atual:{' '}
+                <strong className="text-[#324855]">{labelDecisaoCorte}</strong>
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={salvandoDecisao || excursao.decisao_corte === 'confirmada'}
+                onClick={() => handleDecisaoCorte('confirmada')}
+                className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold px-4 py-2.5 rounded-xl cursor-pointer"
+              >
+                Confirmar saída
+              </button>
+              <button
+                type="button"
+                disabled={salvandoDecisao || excursao.decisao_corte === 'cancelada'}
+                onClick={() => handleDecisaoCorte('cancelada')}
+                className="border border-red-200 text-red-700 hover:bg-red-50 disabled:opacity-50 text-xs font-bold px-4 py-2.5 rounded-xl cursor-pointer"
+              >
+                Cancelar viagem
+              </button>
+            </div>
+          </section>
+        )}
 
         {/* Navegação em 3 abas */}
         <div className="flex flex-wrap gap-2 mb-6">
@@ -945,6 +1047,33 @@ export default function CockpitExcursao() {
                     onChange={(e) => setEditOrigem(e.target.value)}
                     className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#E35336]"
                   />
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-[#324855] uppercase tracking-wider mb-1.5">
+                      Data de corte (opcional)
+                    </label>
+                    <input
+                      type="date"
+                      value={editDataCorte}
+                      onChange={(e) => setEditDataCorte(e.target.value)}
+                      className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#E35336]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-[#324855] uppercase tracking-wider mb-1.5">
+                      Valor do sinal (R$) (opcional)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={editValorSinal}
+                      onChange={(e) => setEditValorSinal(e.target.value)}
+                      className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#E35336]"
+                    />
+                  </div>
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-[#324855] uppercase tracking-wider mb-1.5">

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 
 function formatarMoeda(valor) {
@@ -30,6 +30,14 @@ function normalizarWhatsApp(numero) {
   if (!digitos) return '';
   if (digitos.length === 10 || digitos.length === 11) {
     return `55${digitos}`;
+  }
+
+  function montarLinkListaEspera(item, excursao) {
+    const fone = normalizarWhatsApp(item.whatsapp);
+    if (!fone) return null;
+    const primeiroNome = (item.nome_completo || 'viajante').trim().split(' ')[0];
+    const mensagem = `Oi ${primeiroNome}! Tudo bem? Uma vaga foi liberada na excursão "${excursao.titulo}" (${excursao.destino}, saída em ${formatarData(excursao.data_ida)}). Você tem interesse em garantir a vaga?`;
+    return `https://wa.me/${fone}?text=${encodeURIComponent(mensagem)}`;
   }
   return digitos;
 }
@@ -99,6 +107,10 @@ export default function AbaPassageiros({
   const [observacoes, setObservacoes] = useState('');
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
+  const [listaEspera, setListaEspera] = useState([]);
+  const [carregandoEspera, setCarregandoEspera] = useState(true);
+  const [convidandoId, setConvidandoId] = useState(null);
+  const [promovendoId, setPromovendoId] = useState(null);
 
   // Registro rápido de parcela / pagamento
   const [pagandoId, setPagandoId] = useState(null);
@@ -113,6 +125,27 @@ export default function AbaPassageiros({
     (acc, p) => acc + Math.max(0, Number(p.valor_total || 0) - Number(p.valor_pago || 0)),
     0
   );
+
+  useEffect(() => {
+    async function carregarListaEspera() {
+      try {
+        const { data, error } = await supabase
+          .from('excursao_lista_espera')
+          .select('*')
+          .eq('excursao_id', excursao.id)
+          .order('created_at', { ascending: true });
+        if (error) throw error;
+        setListaEspera(data || []);
+      } catch (err) {
+        console.error('Erro ao carregar lista de espera:', err);
+        setErro('Não foi possível carregar a lista de espera.');
+      } finally {
+        setCarregandoEspera(false);
+      }
+    }
+
+    carregarListaEspera();
+  }, [excursao.id]);
 
   async function sincronizarVagas(listaAtualizada) {
     const ativosCount = listaAtualizada.filter(
@@ -294,6 +327,73 @@ export default function AbaPassageiros({
     } finally {
       setProcessandoId(null);
     }
+
+  }
+
+  async function handleMarcarConvidado(item) {
+    setErro('');
+    setConvidandoId(item.id);
+    try {
+      const { data, error } = await supabase
+        .from('excursao_lista_espera')
+        .update({ status: 'convidado' })
+        .eq('id', item.id)
+        .select('*')
+        .single();
+      if (error) throw error;
+      setListaEspera((prev) => prev.map((x) => (x.id === item.id ? data : x)));
+    } catch (err) {
+      console.error('Erro ao marcar convidado:', err);
+      setErro('Não foi possível marcar o viajante como convidado.');
+    } finally {
+      setConvidandoId(null);
+    }
+  }
+
+  async function handlePromoverEspera(item) {
+    setErro('');
+    setPromovendoId(item.id);
+    try {
+      const { data, error } = await supabase
+        .from('excursao_passageiros')
+        .insert([
+          {
+            excursao_id: excursao.id,
+            user_id: item.user_id || null,
+            nome_completo: item.nome_completo,
+            documento: item.documento || null,
+            whatsapp: item.whatsapp,
+            valor_total: Number(excursao.preco || 0),
+            valor_pago: 0,
+            status_pagamento: 'pendente',
+            origem: 'plataforma',
+            observacoes: item.observacoes || null,
+          },
+        ])
+        .select('*')
+        .single();
+      if (error) throw error;
+
+      const novaLista = [data, ...passageiros];
+      setPassageiros(novaLista);
+      await sincronizarVagas(novaLista);
+
+      const { data: esperaAtualizada, error: esperaError } = await supabase
+        .from('excursao_lista_espera')
+        .update({ status: 'convertido' })
+        .eq('id', item.id)
+        .select('*')
+        .single();
+      if (esperaError) throw esperaError;
+      setListaEspera((prev) =>
+        prev.map((x) => (x.id === item.id ? esperaAtualizada : x))
+      );
+    } catch (err) {
+      console.error('Erro ao promover lista de espera:', err);
+      setErro('Não foi possível promover o viajante. Tente novamente.');
+    } finally {
+      setPromovendoId(null);
+    }
   }
 
   async function handleRemoverPassageiro(passageiroId) {
@@ -387,6 +487,7 @@ export default function AbaPassageiros({
       : true;
     return matchStatus && matchBusca;
   });
+  const proximoEspera = listaEspera.find((item) => item.status === 'aguardando');
 
   const filtros = [
     { id: 'todos', label: 'Todos', count: passageiros.length },
@@ -497,6 +598,64 @@ export default function AbaPassageiros({
           {erro}
         </div>
       )}
+
+      <section className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+        <h2 className="text-lg font-extrabold text-[#324855]">
+          Lista de espera ({listaEspera.length})
+        </h2>
+        {carregandoEspera ? (
+          <p className="text-xs text-gray-500 mt-2">Carregando lista de espera...</p>
+        ) : listaEspera.length === 0 ? (
+          <p className="text-xs text-gray-500 mt-2">Nenhum viajante na lista de espera.</p>
+        ) : (
+          <div className="mt-4 space-y-3">
+            {proximoEspera && (
+              <div className="bg-[#FFD0C7]/35 border border-[#E35336]/40 rounded-xl p-4">
+                <p className="text-xs font-extrabold uppercase tracking-wider text-[#E35336]">
+                  Próximo da fila
+                </p>
+                <p className="text-sm font-extrabold text-[#324855] mt-1">
+                  {proximoEspera.nome_completo}
+                </p>
+                <p className="text-xs text-gray-500 mt-1">
+                  WhatsApp: {proximoEspera.whatsapp}
+                </p>
+                <div className="flex flex-wrap gap-2 mt-3">
+                  {montarLinkListaEspera(proximoEspera, excursao) && (
+                    <a
+                      href={montarLinkListaEspera(proximoEspera, excursao)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => handleMarcarConvidado(proximoEspera)}
+                      className="bg-[#25D366] hover:bg-[#1fb858] text-white text-xs font-bold px-4 py-2 rounded-lg"
+                    >
+                      {convidandoId === proximoEspera.id ? 'Marcando...' : 'Chamar no WhatsApp'}
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    disabled={promovendoId === proximoEspera.id}
+                    onClick={() => handlePromoverEspera(proximoEspera)}
+                    className="bg-[#324855] hover:bg-[#E35336] disabled:opacity-50 text-white text-xs font-bold px-4 py-2 rounded-lg cursor-pointer"
+                  >
+                    {promovendoId === proximoEspera.id
+                      ? 'Promovendo...'
+                      : 'Promover para passageiro'}
+                  </button>
+                </div>
+              </div>
+            )}
+            <div className="divide-y divide-gray-100">
+              {listaEspera.map((item) => (
+                <div key={item.id} className="py-2 flex justify-between gap-3 text-xs">
+                  <span className="font-bold text-[#324855]">{item.nome_completo}</span>
+                  <span className="text-gray-500">{item.status}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* Formulário de Novo Passageiro */}
       {mostrarForm && (
