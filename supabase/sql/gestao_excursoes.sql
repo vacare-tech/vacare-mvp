@@ -38,7 +38,7 @@ ADD COLUMN IF NOT EXISTS vagas_totais INTEGER;
 
 -- Atualiza linhas existentes onde vagas_totais IS NULL
 UPDATE public.excursoes 
-SET vagas_totais = COALESCE(vagas_disponiveis, 40) 
+SET vagas_totais = GREATEST(COALESCE(vagas_disponiveis, 40), 1) 
 WHERE vagas_totais IS NULL;
 
 -- Configura default, not null e check para vagas_totais
@@ -78,11 +78,11 @@ SET search_path = ''
 AS $$
 BEGIN
     IF TG_OP = 'INSERT' THEN
-        IF NOT public.is_admin() THEN
+        IF auth.role() = 'authenticated' AND NOT public.is_admin() THEN
             NEW.verificada := false;
         END IF;
     ELSIF TG_OP = 'UPDATE' THEN
-        IF NOT public.is_admin() THEN
+        IF auth.role() = 'authenticated' AND NOT public.is_admin() THEN
             NEW.verificada := OLD.verificada;
             NEW.organizador_id := OLD.organizador_id;
         END IF;
@@ -162,6 +162,11 @@ CREATE INDEX IF NOT EXISTS idx_excursao_passageiros_user_id ON public.excursao_p
 -- public.excursoes RLS
 ALTER TABLE public.excursoes ENABLE ROW LEVEL SECURITY;
 
+REVOKE ALL ON public.excursoes FROM PUBLIC, anon;
+GRANT SELECT ON public.excursoes TO anon, authenticated;
+GRANT INSERT, UPDATE, DELETE ON public.excursoes TO authenticated;
+
+DROP POLICY IF EXISTS "Qualquer pessoa pode ver excursões" ON public.excursoes;
 DROP POLICY IF EXISTS "Excursões publicadas visíveis para todos" ON public.excursoes;
 DROP POLICY IF EXISTS "Organizadores veem suas próprias excursões" ON public.excursoes;
 DROP POLICY IF EXISTS "Admins veem todas as excursões" ON public.excursoes;
@@ -172,7 +177,7 @@ DROP POLICY IF EXISTS "Organizadores e admins podem deletar excursões" ON publi
 CREATE POLICY "Excursões publicadas visíveis para todos"
 ON public.excursoes
 FOR SELECT
-TO public, anon, authenticated
+TO anon, authenticated
 USING (status = 'publicada');
 
 CREATE POLICY "Organizadores veem suas próprias excursões"
@@ -211,7 +216,7 @@ USING (organizador_id = public.meu_organizador_id() OR public.is_admin());
 ALTER TABLE public.excursao_custos ENABLE ROW LEVEL SECURITY;
 
 REVOKE ALL ON public.excursao_custos FROM PUBLIC, anon;
-GRANT SELECT, INSERT, UPDATE, DELETE TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.excursao_custos TO authenticated;
 
 DROP POLICY IF EXISTS "Permitir acesso total em custos para organizador da excursao ou admin" ON public.excursao_custos;
 
@@ -241,7 +246,7 @@ WITH CHECK (
 ALTER TABLE public.excursao_passageiros ENABLE ROW LEVEL SECURITY;
 
 REVOKE ALL ON public.excursao_passageiros FROM PUBLIC, anon;
-GRANT SELECT, INSERT, UPDATE, DELETE TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.excursao_passageiros TO authenticated;
 
 DROP POLICY IF EXISTS "Gerenciamento de passageiros para organizador ou admin" ON public.excursao_passageiros;
 DROP POLICY IF EXISTS "Viajante pode ver sua propria inscricao" ON public.excursao_passageiros;
