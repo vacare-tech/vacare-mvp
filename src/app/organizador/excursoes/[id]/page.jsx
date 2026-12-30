@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
+import AbaPassageiros from '@/components/AbaPassageiros';
 import { supabase } from '@/lib/supabase';
 
 function formatarMoeda(valor) {
@@ -154,8 +155,9 @@ export default function CockpitExcursao() {
             .order('created_at', { ascending: true }),
           supabase
             .from('excursao_passageiros')
-            .select('id, excursao_id, valor_total, valor_pago, status_pagamento')
-            .eq('excursao_id', excData.id),
+            .select('*')
+            .eq('excursao_id', excData.id)
+            .order('created_at', { ascending: false }),
         ]);
 
         if (custosRes.error) throw custosRes.error;
@@ -863,22 +865,16 @@ export default function CockpitExcursao() {
 
         {/* ABA 2: PASSAGEIROS & COBRANÇA */}
         {abaAtiva === 'passageiros' && (
-          <section className="bg-white rounded-2xl border border-gray-100 shadow-sm p-10 text-center">
-            <span className="inline-block bg-[#FFD0C7]/60 text-[#E35336] text-xs font-bold uppercase tracking-wider px-3 py-1 rounded-full mb-3">
-              Próxima etapa
-            </span>
-            <h2 className="text-xl font-extrabold text-[#324855] mb-2">
-              {ativos.length}{' '}
-              {ativos.length === 1
-                ? 'passageiro ativo registrado'
-                : 'passageiros ativos registrados'}
-            </h2>
-            <p className="text-sm text-gray-500 max-w-lg mx-auto leading-relaxed">
-              O cadastro manual de passageiros, controle de sinal e parcelas, botão de cobrança
-              automática no WhatsApp e exportação da lista em CSV (ANTT/hotel) serão ativados na
-              próxima etapa.
-            </p>
-          </section>
+        <AbaPassageiros
+            excursao={excursao}
+            passageiros={passageiros}
+            setPassageiros={setPassageiros}
+            onVagasAtualizadas={(vagasDisp) =>
+            setExcursao((prev) =>
+                prev ? { ...prev, vagas_disponiveis: vagasDisp } : prev
+            )
+            }
+        />
         )}
 
         {/* ABA 3: DADOS & DIVULGAÇÃO */}
