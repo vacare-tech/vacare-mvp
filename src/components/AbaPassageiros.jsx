@@ -92,6 +92,8 @@ export default function AbaPassageiros({
   const [documento, setDocumento] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
   const [pontoEmbarque, setPontoEmbarque] = useState('');
+  const [contatoEmergenciaNome, setContatoEmergenciaNome] = useState('');
+  const [contatoEmergenciaTelefone, setContatoEmergenciaTelefone] = useState('');
   const [valorTotal, setValorTotal] = useState(String(excursao?.preco ?? ''));
   const [valorPago, setValorPago] = useState('0');
   const [observacoes, setObservacoes] = useState('');
@@ -161,6 +163,8 @@ export default function AbaPassageiros({
             documento: documento.trim() || null,
             whatsapp: whatsapp.trim() || null,
             ponto_embarque: pontoEmbarque.trim() || null,
+            contato_emergencia_nome: contatoEmergenciaNome.trim() || null,
+            contato_emergencia_telefone: contatoEmergenciaTelefone.trim() || null,
             valor_total: totalNum,
             valor_pago: pagoNum,
             status_pagamento: statusInicial,
@@ -181,6 +185,8 @@ export default function AbaPassageiros({
       setDocumento('');
       setWhatsapp('');
       setPontoEmbarque('');
+      setContatoEmergenciaNome('');
+      setContatoEmergenciaTelefone('');
       setValorTotal(String(excursao?.preco ?? ''));
       setValorPago('0');
       setObservacoes('');
@@ -322,6 +328,8 @@ export default function AbaPassageiros({
       'Documento (RG/CPF)',
       'WhatsApp',
       'Ponto de Embarque',
+      'Contato Emergência (Nome)',
+      'Telefone Emergência',
       'Status Pagamento',
       'Valor Total (R$)',
       'Valor Pago (R$)',
@@ -336,6 +344,8 @@ export default function AbaPassageiros({
         p.documento || '',
         p.whatsapp || '',
         p.ponto_embarque || '',
+        p.contato_emergencia_nome || '',
+        p.contato_emergencia_telefone || '',
         LABEL_PAGAMENTO[p.status_pagamento] || p.status_pagamento,
         Number(p.valor_total || 0).toFixed(2).replace('.', ','),
         Number(p.valor_pago || 0).toFixed(2).replace('.', ','),
@@ -556,6 +566,34 @@ export default function AbaPassageiros({
               </div>
             </div>
 
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold text-[#324855] uppercase tracking-wider mb-1.5">
+                  Contato de emergência (nome)
+                </label>
+                <input
+                  type="text"
+                  value={contatoEmergenciaNome}
+                  onChange={(e) => setContatoEmergenciaNome(e.target.value)}
+                  placeholder="Ex: Maria (Mãe / Cônjuge)"
+                  className="w-full border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#E35336]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#324855] uppercase tracking-wider mb-1.5">
+                  Telefone de emergência
+                </label>
+                <input
+                  type="tel"
+                  value={contatoEmergenciaTelefone}
+                  onChange={(e) => setContatoEmergenciaTelefone(e.target.value)}
+                  placeholder="Ex: 31988887777"
+                  className="w-full border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-[#E35336]"
+                />
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div>
                 <label className="block text-xs font-bold text-[#324855] uppercase tracking-wider mb-1.5">
@@ -711,6 +749,11 @@ export default function AbaPassageiros({
                         {p.ponto_embarque && (
                           <span>
                             Embarque: <strong className="text-[#324855]">{p.ponto_embarque}</strong>
+                          </span>
+                        )}
+                        {(p.contato_emergencia_nome || p.contato_emergencia_telefone) && (
+                          <span className="text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                            Emergência: <strong className="text-[#324855]">{p.contato_emergencia_nome || 'Não inf.'}</strong> ({p.contato_emergencia_telefone || '-'})
                           </span>
                         )}
                       </div>

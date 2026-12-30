@@ -6,6 +6,11 @@ import { useParams, useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import AbaPassageiros from '@/components/AbaPassageiros';
 import { supabase } from '@/lib/supabase';
+import {
+  calcularCustoTotal,
+  calcularResumoFinanceiro,
+  simularCenario,
+} from '@/lib/magicNumber';
 
 function formatarMoeda(valor) {
   return Number(valor || 0).toLocaleString('pt-BR', {
@@ -68,11 +73,26 @@ export default function CockpitExcursao() {
   // Formulário de novo custo
   const [custoDescricao, setCustoDescricao] = useState('');
   const [custoTipo, setCustoTipo] = useState('fixo');
+  const [custoTamanhoLote, setCustoTamanhoLote] = useState('2');
   const [custoCategoria, setCustoCategoria] = useState('transporte');
   const [custoValor, setCustoValor] = useState('');
   const [salvandoCusto, setSalvandoCusto] = useState(false);
   const [erroCusto, setErroCusto] = useState('');
   const [removendoCustoId, setRemovendoCustoId] = useState(null);
+
+  // Metas de precificação do organizador
+  const [metaMargem, setMetaMargem] = useState(30);
+  const [metaLotacao, setMetaLotacao] = useState(60);
+
+  // Simulador de cancelamento e Plano B
+  const [pagantesSimulados, setPagantesSimulados] = useState(0);
+  const [simuladorInicializado, setSimuladorInicializado] = useState(false);
+  const [planoBAtivo, setPlanoBAtivo] = useState(false);
+  const [planoBFixoStr, setPlanoBFixoStr] = useState('');
+  const [planoBVagasStr, setPlanoBVagasStr] = useState('');
+
+  // Bloco explicativo expansível
+  const [comoFuncionaAberto, setComoFuncionaAberto] = useState(false);
 
   // Formulário de edição da excursão
   const [editTitulo, setEditTitulo] = useState('');
