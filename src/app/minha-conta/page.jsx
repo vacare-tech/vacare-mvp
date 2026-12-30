@@ -11,6 +11,7 @@ export default function MinhaConta() {
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState(null);
   const [orgRecord, setOrgRecord] = useState(null);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
     async function checkAuthAndOrg() {
@@ -22,6 +23,13 @@ export default function MinhaConta() {
         }
         const currentUser = session.user;
         setUser(currentUser);
+
+        const { data: adminData, error: adminError } = await supabase.rpc('is_admin');
+        if (adminError) {
+          console.error('Erro ao verificar administrador:', adminError);
+        } else {
+          setIsAdmin(Boolean(adminData));
+        }
 
         const { data: orgData } = await supabase
           .from('organizadores')
@@ -152,6 +160,27 @@ export default function MinhaConta() {
             </Link>
           </div>
         </div>
+
+        {isAdmin && (
+          <div className="mt-5">
+            <Link
+              href="/admin"
+              className="flex items-center justify-between bg-[#FFD0C7]/40 border border-[#FFD0C7] rounded-2xl p-5 hover:bg-[#FFD0C7]/60 transition group"
+            >
+              <div>
+                <h2 className="font-bold text-sm text-[#324855] group-hover:text-[#E35336] transition">
+                  Painel administrativo
+                </h2>
+                <p className="text-xs text-gray-500 mt-1">
+                  Gerencie organizadores, excursões e mensagens
+                </p>
+              </div>
+              <span className="text-[#E35336] text-xl font-bold group-hover:translate-x-1 transition-transform">
+                →
+              </span>
+            </Link>
+          </div>
+        )}
       </main>
     </div>
   );
