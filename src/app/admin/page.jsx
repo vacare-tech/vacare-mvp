@@ -167,6 +167,7 @@ export default function AdminPage() {
             .from('mensagens_contato')
             .select('*')
             .order('created_at', { ascending: false }),
+          carregarUsuarios(session.access_token),
         ]);
 
         if (orgRes.error) throw orgRes.error;
@@ -193,18 +194,22 @@ export default function AdminPage() {
     carregarPainel();
   }, [router]);
 
-  async function carregarUsuarios() {
+  async function carregarUsuarios(accessToken = null) {
     setCarregandoUsuarios(true);
     setErroUsuarios('');
     setAvisoServiceRole('');
     try {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      if (!session?.access_token) throw new Error('Sessão inválida.');
+      let token = accessToken;
+      if (!token) {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        token = session?.access_token;
+      }
+      if (!token) throw new Error('Sessão inválida.');
       const response = await fetch('/api/admin/usuarios', {
         headers: {
-          Authorization: `Bearer ${session.access_token}`,
+          Authorization: `Bearer ${token}`,
         },
       });
       const data = await response.json();
@@ -663,7 +668,7 @@ export default function AdminPage() {
           </div>
         )}
 
-        <div className="grid sm:grid-cols-3 gap-4 mb-8">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
             <p className="text-xs font-bold uppercase tracking-wider text-gray-400">
               Organizadores pendentes
@@ -688,6 +693,17 @@ export default function AdminPage() {
               {mensagens.length}
             </p>
             <p className="text-xs text-gray-500 mt-1">Recebidas pelo site</p>
+          </div>
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+            <p className="text-xs font-bold uppercase tracking-wider text-gray-400">
+              Usuários ativos / cadastrados
+            </p>
+            <p className="text-3xl font-extrabold text-[#E35336] mt-2">
+              {resumoUsuarios.total}
+            </p>
+            <p className="text-xs text-gray-500 mt-1">
+              {resumoUsuarios.organizadores} organizadores · {resumoUsuarios.viajantes} viajantes
+            </p>
           </div>
         </div>
 
@@ -715,10 +731,12 @@ export default function AdminPage() {
           ))}
         </div>
 
-        {aba === 'organizadores' && (
+        {(aba === 'organizadores' || aba === 'usuarios') && (
           <section>
             <div className="bg-white border border-gray-100 rounded-2xl p-4 mb-5">
               <div className="flex flex-col md:flex-row gap-3">
+                {aba === 'organizadores' && (
+                <>
                 <div className="relative flex-1">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">🔍</span>
                   <input
@@ -737,14 +755,17 @@ export default function AdminPage() {
                     Limpar
                   </button>
                 )}
+                </>
+                )}
 
                 {aba === 'usuarios' && (
-                  <section className="space-y-5">
+                  <section className="w-full space-y-5">
                     {avisoServiceRole && (
                       <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-sm text-amber-900">
                         {avisoServiceRole}
                       </div>
                     )}
+
                     {erroUsuarios && (
                       <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-sm text-red-700">
                         {erroUsuarios}
@@ -904,6 +925,8 @@ export default function AdminPage() {
                 )}
               </div>
             </div>
+            {aba === 'organizadores' && (
+            <>
             <div className="flex flex-wrap gap-2 mb-5">
               {[
                 ['pendentes', 'Pendentes'],
@@ -924,6 +947,9 @@ export default function AdminPage() {
                 </button>
               ))}
             </div>
+            </>
+            )}
+            {aba === 'organizadores' && (
             <div className="space-y-4">
               {organizadoresFiltrados.map((item) => (
                 <article
@@ -980,6 +1006,7 @@ export default function AdminPage() {
                 </p>
               )}
             </div>
+            )}
           </section>
         )}
 
