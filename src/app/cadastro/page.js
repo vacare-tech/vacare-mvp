@@ -5,13 +5,25 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Navbar from "@/components/Navbar";
 import { supabase } from "@/lib/supabase";
-import { traduzirErroAuth } from "@/lib/traduzirErroAuth";
+import {
+  formatarCPF,
+  limparCPF,
+  validarCPF,
+  formatarTelefoneCadastro,
+  limparDigitos,
+  telefoneValido,
+} from "@/lib/validacoesViajante";
 
 export default function CadastroPage() {
   const router = useRouter();
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [cpf, setCpf] = useState("");
+  const [telefone, setTelefone] = useState("");
+  const [mostrarSenha, setMostrarSenha] = useState(false);
+  const [mostrarConfirmacao, setMostrarConfirmacao] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [successMessage, setSuccessMessage] = useState(null);
@@ -21,37 +33,64 @@ export default function CadastroPage() {
     setError(null);
     setSuccessMessage(null);
 
+    if (!fullName.trim() || !email.trim() || !password || !confirmPassword || !cpf || !telefone) {
+      setError("Preencha todos os campos obrigatórios.");
+      return;
+    }
+
     if (password.length < 8) {
       setError("A senha deve ter no mínimo 8 caracteres.");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError("As senhas não conferem.");
+      return;
+    }
+    if (!validarCPF(cpf)) {
+      setError("Informe um CPF válido com 11 dígitos.");
+      return;
+    }
+    if (!telefoneValido(telefone)) {
+      setError("Telefone deve ter 10 ou 11 dígitos.");
       return;
     }
 
     setLoading(true);
 
     try {
-      const { data, error: authError } = await supabase.auth.signUp({
-        email,
-        password,
-        options: {
-          data: {
-            full_name: fullName,
-          },
-        },
+      const response = await fetch('/api/cadastro', {
+        method:'POST',
+        headers:{ 'Content-Type':'application/json' },
+        body:JSON.stringify({
+          nome:fullName,
+          cpf:limparCPF(cpf),
+          telefone:limparDigitos(telefone),
+          email,
+          senha:password,
+          emailRedirectTo:`${window.location.origin}/login`,
+        }),
       });
-
-      if (authError) {
-        // Log internal error securely without exposing raw message to user
-        console.error("Auth signUp error:", authError.message);
-        throw authError;
+      const json = await response.json();
+      if (!response.ok || !json.ok) {
+        setError(json.erro || "Não foi possível concluir o cadastro.");
+        return;
       }
 
-      // Neutral messaging to prevent user enumeration / exposing raw error or existence
-      setSuccessMessage(
-        "Cadastro realizado com sucesso! Se o e-mail não estiver em uso, verifique sua caixa de entrada para confirmar seu cadastro antes de fazer login."
-      );
+      if (json.precisaConfirmarEmail) {
+        setSuccessMessage(
+          "Cadastro realizado com sucesso! Verifique sua caixa de entrada para confirmar seu e-mail antes de fazer login."
+        );
+      } else {
+        const { error: loginError } = await supabase.auth.signInWithPassword({
+          email:email.trim().toLowerCase(),
+          password,
+        });
+        if (loginError) throw loginError;
+        router.push('/');
+      }
     } catch (err) {
       console.error("Cadastro unexpected error:", err);
-      setError(traduzirErroAuth(err));
+      setError(err?.message || "Não foi possível concluir o cadastro.");
     } finally {
       setLoading(false);
     }
@@ -90,7 +129,7 @@ export default function CadastroPage() {
           <form onSubmit={handleSignUp} className="space-y-5">
             <div>
               <label className="block text-xs font-bold text-[#324855] uppercase mb-1.5">
-                Nome Completo
+                Nome Completo *
               </label>
               <input
                 type="text"
@@ -104,7 +143,37 @@ export default function CadastroPage() {
 
             <div>
               <label className="block text-xs font-bold text-[#324855] uppercase mb-1.5">
-                E-mail
+                Telefone / WhatsApp *
+              </label>
+              <input
+                required
+                value={telefone}
+                onChange={(e)=>setTelefone(formatarTelefoneCadastro(e.target.value))}
+                inputMode="tel"
+                maxLength={15}
+                placeholder="(00) 00000-0000"
+                className="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#324855] uppercase mb-1.5">
+                CPF *
+              </label>
+              <input
+                required
+                value={cpf}
+                onChange={(e) => setCpf(formatarCPF(e.target.value))}
+                inputMode="numeric"
+                maxLength={14}
+                placeholder="000.000.000-00"
+                className="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#324855] uppercase mb-1.5">
+                E-mail *
               </label>
               <input
                 type="email"
@@ -118,17 +187,42 @@ export default function CadastroPage() {
 
             <div>
               <label className="block text-xs font-bold text-[#324855] uppercase mb-1.5">
-                Senha (mínimo 8 caracteres)
+                Senha (mínimo 8 caracteres) *
               </label>
+              <div className="relative">
               <input
-                type="password"
+                type={mostrarSenha ? "text" : "password"}
                 required
                 minLength={8}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#E35336] transition"
+                className="w-full border border-gray-300 rounded-xl px-4 py-3 pr-12 text-sm"
               />
+              <button type="button" aria-label={mostrarSenha ? "Ocultar senha" : "Mostrar senha"} onClick={() => setMostrarSenha((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#E35336]">
+                {mostrarSenha ? "◉" : "◎"}
+              </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-[#324855] uppercase mb-1.5">
+                Confirmar senha *
+              </label>
+              <div className="relative">
+                <input
+                  required
+                  minLength={8}
+                  type={mostrarConfirmacao ? "text" : "password"}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full border border-gray-300 rounded-xl px-4 py-3 pr-12 text-sm"
+                />
+                <button type="button" aria-label={mostrarConfirmacao ? "Ocultar senha" : "Mostrar senha"} onClick={() => setMostrarConfirmacao((v) => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#E35336]">
+                  {mostrarConfirmacao ? "◉" : "◎"}
+                </button>
+              </div>
             </div>
 
             <button

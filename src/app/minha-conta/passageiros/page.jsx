@@ -32,6 +32,7 @@ export default function MeusPassageiros() {
   const [editandoId, setEditandoId] = useState(null);
   const [erro, setErro] = useState('');
   const [sucesso, setSucesso] = useState('');
+  const [temCpf, setTemCpf] = useState(true);
 
   useEffect(() => {
     async function carregar() {
@@ -44,6 +45,12 @@ export default function MeusPassageiros() {
           return;
         }
         setUser(session.user);
+        const { data: perfilCpf } = await supabase
+          .from('perfis')
+          .select('cpf')
+          .eq('id', session.user.id)
+          .maybeSingle();
+        setTemCpf(Boolean(perfilCpf?.cpf));
         setNomeConta(extrairNomeRealUsuario(session.user));
 
         const { data: perfil } = await supabase
@@ -205,6 +212,14 @@ export default function MeusPassageiros() {
         {erro && <div className="bg-red-50 text-red-700 rounded-xl p-3 text-sm mb-4">{erro}</div>}
         {sucesso && <div className="bg-emerald-50 text-emerald-700 rounded-xl p-3 text-sm mb-4">{sucesso}</div>}
 
+        {!temCpf && (
+          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-6">
+            <p className="text-sm font-bold text-amber-900">Complete seu cadastro informando o CPF para salvar ou editar passageiros.</p>
+            <Link href="/minha-conta#cpf" className="text-xs font-bold text-[#E35336] mt-2 inline-block">
+              Completar cadastro
+            </Link>
+          </div>
+        )}
         <form onSubmit={handleSalvar} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-4">
           <h2 className="text-lg font-extrabold">
             {editandoId ? 'Editar passageiro' : 'Novo passageiro'}
@@ -248,7 +263,7 @@ export default function MeusPassageiros() {
           />
           <button
             type="submit"
-            disabled={salvando}
+            disabled={salvando || !temCpf}
             className="bg-[#E35336] disabled:opacity-50 text-white font-bold text-sm px-5 py-3 rounded-xl"
           >
             {salvando ? 'Salvando...' : editandoId ? 'Salvar edição' : 'Salvar passageiro'}

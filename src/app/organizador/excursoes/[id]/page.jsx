@@ -102,6 +102,7 @@ export default function CockpitExcursao() {
 
   const [loading, setLoading] = useState(true);
   const [modoAdmin, setModoAdmin] = useState(false);
+  const [temCpf, setTemCpf] = useState(true);
   const [erroGeral, setErroGeral] = useState('');
   const [naoEncontrada, setNaoEncontrada] = useState(false);
 
@@ -123,6 +124,7 @@ export default function CockpitExcursao() {
   const [custoValor, setCustoValor] = useState('');
   const [salvandoCusto, setSalvandoCusto] = useState(false);
   const [erroCusto, setErroCusto] = useState('');
+  const [sucessoCusto, setSucessoCusto] = useState('');
   const [removendoCustoId, setRemovendoCustoId] = useState(null);
 
   // Metas de precificação do organizador
@@ -157,10 +159,19 @@ export default function CockpitExcursao() {
   const [salvandoEdicao, setSalvandoEdicao] = useState(false);
   const [erroEdicao, setErroEdicao] = useState('');
   const [sucessoEdicao, setSucessoEdicao] = useState('');
+  const [feedbackCorte, setFeedbackCorte] = useState(null);
+  const [feedbackReenvio, setFeedbackReenvio] = useState(null);
+  const [toastFeedback, setToastFeedback] = useState(null);
   const [salvandoDecisao, setSalvandoDecisao] = useState(false);
   const hoje = dataLocalIso();
   const maxDataIda = somarAnos(hoje, 2);
   const maxDataVoltaEdicao = editDataIda ? somarDias(editDataIda, 90) : '';
+
+  useEffect(() => {
+    if (!toastFeedback) return;
+    const timer = setTimeout(() => setToastFeedback(null), 5000);
+    return () => clearTimeout(timer);
+  }, [toastFeedback]);
 
   function preencherFormularioEdicao(exc) {
     setEditTitulo(exc.titulo || '');
@@ -206,6 +217,19 @@ export default function CockpitExcursao() {
         // Admin usa o mesmo RPC do painel Admin para abrir qualquer excursão.
         const { data: isAdmin, error: adminError } = await supabase.rpc('is_admin');
         if (adminError) throw adminError;
+        if (!isAdmin) {
+          const { data: perfilCpf } = await supabase
+            .from('perfis')
+            .select('cpf')
+            .eq('id', session.user.id)
+            .maybeSingle();
+          setTemCpf(Boolean(perfilCpf?.cpf));
+          if (!perfilCpf?.cpf) {
+            setErroGeral('Complete seu cadastro informando o CPF antes de gerenciar excursões.');
+            setLoading(false);
+            return;
+          }
+        }
 
         if (!isAdmin && (orgError || !orgData || orgData.status !== 'aprovado')) {
           router.push('/organizador/painel');
@@ -277,6 +301,7 @@ export default function CockpitExcursao() {
   async function handleAdicionarCusto(e) {
     e.preventDefault();
     setErroCusto('');
+    setSucessoCusto('');
 
     const valorNum = Number(custoValor);
     if (!custoDescricao.trim()) {
@@ -309,9 +334,12 @@ export default function CockpitExcursao() {
       setCustos((prev) => [...prev, data]);
       setCustoDescricao('');
       setCustoValor('');
+      setSucessoCusto('Custo adicionado com sucesso!');
+      setToastFeedback({ tipo:'sucesso', texto:'Custo adicionado com sucesso!' });
     } catch (err) {
       console.error('Erro ao adicionar custo:', err);
       setErroCusto('Não foi possível adicionar o custo. Tente novamente.');
+      setToastFeedback({ tipo:'erro', texto:'Não foi possível adicionar o custo.' });
     } finally {
       setSalvandoCusto(false);
     }
@@ -329,9 +357,12 @@ export default function CockpitExcursao() {
       if (error) throw error;
 
       setCustos((prev) => prev.filter((c) => c.id !== custoId));
+      setSucessoCusto('Custo removido com sucesso!');
+      setToastFeedback({ tipo:'sucesso', texto:'Custo removido com sucesso!' });
     } catch (err) {
       console.error('Erro ao remover custo:', err);
       setErroCusto('Não foi possível remover o custo. Tente novamente.');
+      setToastFeedback({ tipo:'erro', texto:'Não foi possível remover o custo.' });
     } finally {
       setRemovendoCustoId(null);
     }
@@ -441,9 +472,12 @@ export default function CockpitExcursao() {
       setPrecoSimuladoStr(String(data.preco));
       preencherFormularioEdicao(data);
       setSucessoEdicao('Alterações salvas com sucesso! O Magic Number foi atualizado.');
+      setToastFeedback({ tipo:'sucesso', texto:'Alterações salvas com sucesso!' });
+      window.scrollTo({ top:0, behavior:'smooth' });
     } catch (err) {
       console.error('Erro ao atualizar excursão:', err);
       setErroEdicao('Não foi possível salvar as alterações. Tente novamente.');
+      setToastFeedback({ tipo:'erro', texto:'Não foi possível salvar as alterações.' });
     } finally {
       setSalvandoEdicao(false);
     }
@@ -459,6 +493,7 @@ export default function CockpitExcursao() {
     }
 
     async function handleReenviarAnalise() {
+      setFeedbackReenvio(null);
       setErroGeral('');
       setSalvandoEdicao(true);
       try {
@@ -476,15 +511,20 @@ export default function CockpitExcursao() {
         setExcursao(data);
         setEditStatus('em_analise');
         setSucessoEdicao('Excursão reenviada para análise da equipe Vacare.');
+        setFeedbackReenvio({ tipo:'sucesso', texto:'Excursão reenviada para análise.' });
+        setToastFeedback({ tipo:'sucesso', texto:'Excursão reenviada para análise.' });
       } catch (err) {
         console.error('Erro ao reenviar para análise:', err);
         setErroGeral('Não foi possível reenviar para análise.');
+        setFeedbackReenvio({ tipo:'erro', texto:'Não foi possível reenviar para análise.' });
+        setToastFeedback({ tipo:'erro', texto:'Não foi possível reenviar para análise.' });
       } finally {
         setSalvandoEdicao(false);
       }
     }
 
     setErroGeral('');
+    setFeedbackCorte(null);
     setSalvandoDecisao(true);
     try {
       const { data, error } = await supabase
@@ -496,9 +536,19 @@ export default function CockpitExcursao() {
 
       if (error) throw error;
       setExcursao(data);
+      setFeedbackCorte({
+        tipo:'sucesso',
+        texto: decisao === 'confirmada' ? 'Saída confirmada!' : 'Viagem cancelada.',
+      });
+      setToastFeedback({
+        tipo:'sucesso',
+        texto: decisao === 'confirmada' ? 'Saída confirmada!' : 'Viagem cancelada.',
+      });
     } catch (err) {
       console.error('Erro ao atualizar decisão de corte:', err);
       setErroGeral('Não foi possível atualizar a decisão de corte.');
+      setFeedbackCorte({ tipo:'erro', texto:'Não foi possível atualizar a decisão de corte.' });
+      setToastFeedback({ tipo:'erro', texto:'Não foi possível atualizar a decisão de corte.' });
     } finally {
       setSalvandoDecisao(false);
     }
@@ -632,6 +682,13 @@ export default function CockpitExcursao() {
           </div>
         )}
 
+        {!modoAdmin && !temCpf && (
+          <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 mb-5 text-sm text-amber-900">
+            Complete seu cadastro informando o CPF para gerenciar excursões.
+            <Link href="/minha-conta#cpf" className="font-bold underline ml-2">Completar cadastro</Link>
+          </div>
+        )}
+
         {erroGeral && (
           <div className="mb-6 bg-red-50 border border-red-200 text-red-700 text-sm font-medium rounded-xl p-4">
             {erroGeral}
@@ -722,6 +779,11 @@ export default function CockpitExcursao() {
             >
               {salvandoEdicao ? 'Reenviando...' : 'Corrigir e reenviar para análise'}
             </button>
+            {feedbackReenvio && (
+              <p className={`text-xs font-bold mt-2 ${feedbackReenvio.tipo==='sucesso'?'text-emerald-700':'text-red-700'}`}>
+                {feedbackReenvio.texto}
+              </p>
+            )}
           </section>
         )}
 
@@ -778,6 +840,11 @@ export default function CockpitExcursao() {
                 Cancelar viagem
               </button>
             </div>
+            {feedbackCorte && (
+              <p className={`text-xs font-bold mt-3 ${feedbackCorte.tipo==='sucesso'?'text-emerald-700':'text-red-700'}`}>
+                {feedbackCorte.texto}
+              </p>
+            )}
           </section>
         )}
 
@@ -1030,6 +1097,11 @@ export default function CockpitExcursao() {
                     {erroCusto}
                   </div>
                 )}
+                {sucessoCusto && (
+                  <div className="mb-4 bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-medium rounded-xl p-3">
+                    {sucessoCusto}
+                  </div>
+                )}
 
                 <form onSubmit={handleAdicionarCusto} className="space-y-4">
                   <div>
@@ -1102,6 +1174,9 @@ export default function CockpitExcursao() {
                   >
                     {salvandoCusto ? 'Adicionando...' : '+ Adicionar custo'}
                   </button>
+                  {sucessoCusto && (
+                    <p className="text-xs font-bold text-emerald-700 mt-2">{sucessoCusto}</p>
+                  )}
                 </form>
               </div>
 
@@ -1499,6 +1574,15 @@ export default function CockpitExcursao() {
               </div>
             </form>
           </section>
+        )}
+
+        {toastFeedback && (
+          <div className={`fixed bottom-5 right-5 z-50 rounded-xl px-4 py-3 text-sm font-bold text-white shadow-lg ${
+            toastFeedback.tipo === 'sucesso' ? 'bg-emerald-600' : 'bg-red-600'
+          }`}>
+            {toastFeedback.texto}
+            <button type="button" onClick={()=>setToastFeedback(null)} className="ml-3">Fechar</button>
+          </div>
         )}
       </main>
     </div>

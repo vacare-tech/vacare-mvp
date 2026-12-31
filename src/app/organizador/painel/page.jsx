@@ -23,6 +23,8 @@ function formatarData(dataStr) {
 export default function PainelOrganizador() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
+  const [temCpf, setTemCpf] = useState(true);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [erro, setErro] = useState('');
   const [org, setOrg] = useState(null);
   const [excursoes, setExcursoes] = useState([]);
@@ -41,6 +43,17 @@ export default function PainelOrganizador() {
         if (!session?.user) {
           router.push('/login');
           return;
+        }
+        const { data: adminData } = await supabase.rpc('is_admin');
+        const admin = Boolean(adminData);
+        setIsAdmin(admin);
+        if (!admin) {
+          const { data: perfilCpf } = await supabase
+            .from('perfis')
+            .select('cpf')
+            .eq('id', session.user.id)
+            .maybeSingle();
+          setTemCpf(Boolean(perfilCpf?.cpf));
         }
 
         const { data: orgData, error: orgError } = await supabase
@@ -326,16 +339,23 @@ export default function PainelOrganizador() {
           </div>
 
           <Link
-            href="/organizador/excursoes/nova"
+            href={!isAdmin && !temCpf ? '/minha-conta#cpf' : '/organizador/excursoes/nova'}
             className="inline-flex items-center justify-center bg-[#E35336] hover:bg-[#c84126] text-white font-bold text-sm px-6 py-3.5 rounded-xl shadow-sm transition cursor-pointer"
           >
-            + Nova excursão
+            {!isAdmin && !temCpf ? 'Completar CPF para criar excursão' : '+ Nova excursão'}
           </Link>
         </div>
 
         {erro && (
           <div className="mb-6 bg-red-50 border border-red-200 text-red-700 text-sm font-medium rounded-xl p-4">
             {erro}
+          </div>
+        )}
+
+        {!isAdmin && !temCpf && (
+          <div className="mb-6 bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-900">
+            Complete seu cadastro informando o CPF antes de criar ou gerenciar excursões.
+            <Link href="/minha-conta#cpf" className="font-bold underline ml-2">Completar cadastro</Link>
           </div>
         )}
 
@@ -401,10 +421,10 @@ export default function PainelOrganizador() {
               organizar a lista de passageiros sem depender de planilhas.
             </p>
             <Link
-              href="/organizador/excursoes/nova"
+              href={!isAdmin && !temCpf ? '/minha-conta#cpf' : '/organizador/excursoes/nova'}
               className="inline-block bg-[#E35336] hover:bg-[#c84126] text-white font-bold text-sm px-6 py-3.5 rounded-xl shadow-sm transition"
             >
-              + Criar primeira excursão
+              {!isAdmin && !temCpf ? 'Completar CPF para criar excursão' : '+ Criar primeira excursão'}
             </Link>
           </div>
         ) : excursoesFiltradas.length === 0 ? (
@@ -606,10 +626,10 @@ export default function PainelOrganizador() {
                   {/* Ações do card */}
                   <div className="flex flex-wrap items-center gap-3 pt-1">
                     <Link
-                      href={`/organizador/excursoes/${exc.id}`}
+                      href={!isAdmin && !temCpf ? '/minha-conta#cpf' : `/organizador/excursoes/${exc.id}`}
                       className="flex-1 text-center bg-[#324855] hover:bg-[#E35336] text-white text-xs font-bold py-3 px-4 rounded-xl transition"
                     >
-                      Gerenciar excursão
+                      {!isAdmin && !temCpf ? 'Completar CPF para gerenciar' : 'Gerenciar excursão'}
                     </Link>
                     <button
                       type="button"

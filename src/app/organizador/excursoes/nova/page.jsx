@@ -52,6 +52,7 @@ export default function NovaExcursao() {
   const [salvando, setSalvando] = useState(false);
   const [erro, setErro] = useState('');
   const [org, setOrg] = useState(null);
+  const [temCpf, setTemCpf] = useState(true);
 
   const [titulo, setTitulo] = useState('');
   const [origem, setOrigem] = useState('');
@@ -80,6 +81,17 @@ export default function NovaExcursao() {
 
         if (!session?.user) {
           router.push('/login');
+          return;
+        }
+        const { data: isAdmin } = await supabase.rpc('is_admin');
+        const { data: perfilCpf } = await supabase
+          .from('perfis')
+          .select('cpf')
+          .eq('id', session.user.id)
+          .maybeSingle();
+        setTemCpf(Boolean(perfilCpf?.cpf));
+        if (!isAdmin && !perfilCpf?.cpf) {
+          router.push('/minha-conta#cpf');
           return;
         }
 
@@ -237,6 +249,12 @@ export default function NovaExcursao() {
       <Navbar />
 
       <main className="max-w-2xl mx-auto px-4 py-10">
+        {!temCpf && (
+          <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-5 text-sm text-amber-900">
+            Complete seu cadastro informando o CPF para criar excursões.
+            <Link href="/minha-conta#cpf" className="font-bold underline ml-2">Completar cadastro</Link>
+          </div>
+        )}
         <Link
           href="/organizador/painel"
           className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-500 hover:text-[#E35336] transition mb-6"

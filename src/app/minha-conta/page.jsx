@@ -5,10 +5,22 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import { supabase } from '@/lib/supabase';
+import { formatarCPF, limparCPF, validarCPF, formatarTelefoneBR, limparDigitos, telefoneValido } from '@/lib/validacoesViajante';
 
 export default function MinhaConta() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
+  const [perfil, setPerfil] = useState(null);
+  const [cpf, setCpf] = useState('');
+  const [email, setEmail] = useState('');
+  const [telefone, setTelefone] = useState('');
+  const [senhaAtual, setSenhaAtual] = useState('');
+  const [mostrarSenha, setMostrarSenha] = useState(false);
+  const [modalContato, setModalContato] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const [tipoFeedback, setTipoFeedback] = useState('sucesso');
+  const [feedbackContato, setFeedbackContato] = useState('');
+  const [toast, setToast] = useState(null);
 
   useEffect(() => {
     async function checkAuthAndOrg() {
@@ -18,6 +30,11 @@ export default function MinhaConta() {
           router.push('/login');
           return;
         }
+        const { data } = await supabase.from('perfis').select('*').eq('id',session.user.id).maybeSingle();
+        setPerfil(data || null);
+        setCpf(formatarCPF(data?.cpf || ''));
+        setEmail(session.user.email || '');
+        setTelefone(formatarTelefoneBR(data?.whatsapp || data?.telefone || session.user.user_metadata?.phone || ''));
       } catch (err) {
         console.error('Erro ao carregar dados da conta:', err);
       } finally {
@@ -26,6 +43,12 @@ export default function MinhaConta() {
     }
     checkAuthAndOrg();
   }, [router]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 5000);
+    return () => clearTimeout(timer);
+  }, [toast]);
 
   if (loading) {
     return (
@@ -38,6 +61,66 @@ export default function MinhaConta() {
     );
   }
 
+  async function salvarCPF() {
+    setFeedback('');
+    setTipoFeedback('erro');
+    if (!validarCPF(cpf)) {
+      setFeedback('Informe um CPF válido com 11 dígitos.');
+      return;
+    }
+    const cpfLimpo = limparCPF(cpf);
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) {
+      setFeedback('Sessão inválida. Entre novamente.');
+      return;
+    }
+    const response = await fetch('/api/minha-conta/cpf', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({ cpf: cpfLimpo }),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.ok) {
+      setFeedback(data.erro || 'Não foi possível salvar o CPF.');
+      return;
+    }
+    setPerfil((p) => ({ ...(p || {}), cpf: data.cpf }));
+    setCpf(formatarCPF(data.cpf));
+    window.dispatchEvent(new Event('vacare:perfil-atualizado'));
+    setTipoFeedback('sucesso');
+    setFeedback('CPF salvo com sucesso!');
+    setToast({ tipo:'sucesso', texto:'CPF salvo com sucesso!' });
+  }
+
+  async function salvarContato() {
+    setFeedbackContato('');
+    const novoTelefone = limparDigitos(telefone);
+    if (novoTelefone && !telefoneValido(novoTelefone)) {
+      setFeedbackContato('Telefone deve ter 10 ou 11 dígitos.');
+      return;
+    }
+    const { data:{session} } = await supabase.auth.getSession();
+    const response = await fetch('/api/minha-conta/atualizar-contato',{
+      method:'POST',
+      headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${session.access_token}` },
+      body:JSON.stringify({ senhaAtual, novoEmail:email, novoTelefone }),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.ok) {
+      setFeedbackContato(data.erro || 'Não foi possível atualizar.');
+      return;
+    }
+    await supabase.auth.refreshSession();
+    setModalContato(false);
+    setSenhaAtual('');
+    setFeedback('Dados de contato atualizados com sucesso!');
+    setFeedbackContato('Dados de contato atualizados com sucesso!');
+    setToast({ tipo:'sucesso', texto:'Dados de contato atualizados!' });
+  }
+
   return (
     <div className="min-h-screen bg-[#F8F8F8] font-sans text-[#324855]">
       <Navbar />
@@ -46,6 +129,37 @@ export default function MinhaConta() {
         <h1 className="text-3xl font-extrabold text-[#324855] mb-8 text-center md:text-left">
           Minha conta
         </h1>
+
+        {feedback && (
+          <div className={`rounded-xl p-3 text-sm mb-5 border ${
+            tipoFeedback === 'sucesso'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+              : 'bg-red-50 border-red-200 text-red-700'
+          }`}>
+            {feedback}
+          </div>
+        )}
+
+        <section id="cpf" className="bg-white rounded-2xl border border-gray-100 p-6 mb-6">
+          <h2 className="font-extrabold text-lg">CPF do cadastro</h2>
+          {perfil?.cpf ? (
+            <p className="text-sm text-gray-600 mt-2">CPF cadastrado: <strong>{formatarCPF(perfil.cpf)}</strong></p>
+          ) : (
+            <>
+              <p className="text-xs text-amber-800 mt-2">Conta antiga sem CPF. Informe para liberar reservas e organização.</p>
+              <input value={cpf} onChange={(e)=>setCpf(formatarCPF(e.target.value))} inputMode="numeric" maxLength={14} placeholder="000.000.000-00" className="w-full border rounded-xl px-3 py-3 mt-3" />
+              <button type="button" onClick={salvarCPF} className="mt-3 bg-[#E35336] text-white text-xs font-bold px-4 py-2 rounded-lg">Salvar CPF</button>
+            </>
+          )}
+        </section>
+
+        <section className="bg-white rounded-2xl border border-gray-100 p-6 mb-6">
+          <h2 className="font-extrabold text-lg">E-mail e telefone</h2>
+          <input value={email} onChange={(e)=>setEmail(e.target.value)} type="email" className="w-full border rounded-xl px-3 py-3 mt-3" />
+          <input value={telefone} onChange={(e)=>setTelefone(formatarTelefoneBR(e.target.value))} inputMode="numeric" className="w-full border rounded-xl px-3 py-3 mt-3" />
+          <button type="button" onClick={()=>setModalContato(true)} className="mt-3 bg-[#324855] text-white text-xs font-bold px-4 py-2 rounded-lg">Salvar alterações</button>
+          {feedbackContato && <p className="text-xs font-bold text-emerald-700 mt-2">{feedbackContato}</p>}
+        </section>
 
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm divide-y divide-gray-100 overflow-hidden">
           {/* Editar dados da conta */}
@@ -140,6 +254,30 @@ export default function MinhaConta() {
         </div>
 
       </main>
+      {modalContato && (
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full">
+            <h2 className="font-extrabold text-lg">Confirme sua senha atual</h2>
+            <div className="relative mt-4">
+              <input type={mostrarSenha?'text':'password'} value={senhaAtual} onChange={(e)=>setSenhaAtual(e.target.value)} className="w-full border rounded-xl px-3 py-3 pr-12" />
+              <button type="button" aria-label={mostrarSenha?'Ocultar senha':'Mostrar senha'} onClick={()=>setMostrarSenha((v)=>!v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#E35336]">
+                {mostrarSenha?'◉':'◎'}
+              </button>
+            </div>
+            {feedbackContato && <p className="text-xs font-bold text-red-700 mt-3">{feedbackContato}</p>}
+            <div className="flex gap-2 justify-end mt-5">
+              <button type="button" onClick={()=>setModalContato(false)} className="border px-4 py-2 rounded-lg text-xs font-bold">Cancelar</button>
+              <button type="button" onClick={salvarContato} className="bg-[#E35336] text-white px-4 py-2 rounded-lg text-xs font-bold">Confirmar</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {toast && (
+        <div className={`fixed bottom-5 right-5 z-50 rounded-xl px-4 py-3 text-sm font-bold text-white shadow-lg ${toast.tipo==='sucesso'?'bg-emerald-600':'bg-red-600'}`}>
+          {toast.texto}
+          <button type="button" onClick={()=>setToast(null)} className="ml-3">Fechar</button>
+        </div>
+      )}
     </div>
   );
 }

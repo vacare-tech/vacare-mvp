@@ -68,6 +68,7 @@ export default function PublicaExcursaoDetalhes() {
   const [reservando, setReservando] = useState(false);
   const [erroReserva, setErroReserva] = useState('');
   const [sucessoReserva, setSucessoReserva] = useState(false);
+  const [temCpf, setTemCpf] = useState(true);
 
   const [esperaNome, setEsperaNome] = useState('');
   const [esperaWhatsapp, setEsperaWhatsapp] = useState('');
@@ -115,6 +116,12 @@ export default function PublicaExcursaoDetalhes() {
         setExcursao(exc);
 
         if (session?.user) {
+          const { data: perfilCpf } = await supabase
+            .from('perfis')
+            .select('cpf')
+            .eq('id', session.user.id)
+            .maybeSingle();
+          setTemCpf(Boolean(perfilCpf?.cpf));
           let nome = extrairNomeRealUsuario(session.user);
           const { data: perfil } = await supabase
             .from('perfis')
@@ -270,6 +277,8 @@ export default function PublicaExcursaoDetalhes() {
         setErroReserva(
           data?.motivo === 'vagas_insuficientes'
             ? `Só restam ${data.vagas_livres} vagas livres.`
+            : data?.motivo === 'cpf_pendente'
+            ? 'Complete seu cadastro informando o CPF antes de reservar.'
             : data?.motivo === 'documento_duplicado'
             ? 'Há documento duplicado nesta reserva ou já ativo na excursão.'
             : 'Não foi possível reservar. Revise os dados.'
@@ -614,6 +623,14 @@ export default function PublicaExcursaoDetalhes() {
               )}
 
               {podeReservarMais && (!temReservaAtiva || mostrarFormulario) && (
+                !temCpf ? (
+                  <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mt-5">
+                    <p className="text-sm font-bold text-amber-900">Complete seu cadastro informando o CPF para reservar.</p>
+                    <Link href="/minha-conta#cpf" className="text-xs font-bold text-[#E35336] mt-2 inline-block">
+                      Completar cadastro para reservar
+                    </Link>
+                  </div>
+                ) :
                 <form onSubmit={handleReservar} className="mt-5 space-y-4">
                   <h2 className="text-sm font-extrabold">
                     {excursao.aprovacao_passageiros === 'manual'
@@ -775,6 +792,13 @@ export default function PublicaExcursaoDetalhes() {
                       >
                         Sair da fila
                       </button>
+                    </div>
+                  ) : !temCpf ? (
+                    <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
+                      <p className="text-sm font-bold text-amber-900">Complete seu cadastro informando o CPF para entrar na lista de espera.</p>
+                      <Link href="/minha-conta#cpf" className="text-xs font-bold text-[#E35336] mt-2 inline-block">
+                        Completar cadastro
+                      </Link>
                     </div>
                   ) : (
                     <form onSubmit={handleEntrarEspera} className="space-y-3">

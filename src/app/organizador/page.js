@@ -10,6 +10,8 @@ export default function Organizador() {
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [organizadorRecord, setOrganizadorRecord] = useState(null);
+  const [temCpf, setTemCpf] = useState(true);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   // Form fields
   const [nome, setNome] = useState('');
@@ -33,6 +35,17 @@ export default function Organizador() {
         if (currentUser) {
           if (currentUser.email) setEmail(currentUser.email);
           if (currentUser.user_metadata?.full_name) setNome(currentUser.user_metadata.full_name);
+          const { data: adminData } = await supabase.rpc('is_admin');
+          const admin = Boolean(adminData);
+          setIsAdmin(admin);
+          if (!admin) {
+            const { data: perfilCpf } = await supabase
+              .from('perfis')
+              .select('cpf')
+              .eq('id', currentUser.id)
+              .maybeSingle();
+            setTemCpf(Boolean(perfilCpf?.cpf));
+          }
 
           // Check if user already has a row in organizadores
           const { data: orgData, error: orgError } = await supabase
@@ -253,6 +266,15 @@ export default function Organizador() {
                 </div>
               )}
 
+              {!isAdmin && !temCpf && (
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-900 text-xs font-semibold">
+                  Complete seu cadastro informando o CPF antes de enviar solicitação de organizador.
+                  <Link href="/minha-conta#cpf" className="font-bold underline ml-1">
+                    Completar cadastro
+                  </Link>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-bold text-gray-600 mb-1">Nome Completo *</label>
                 <input
@@ -359,7 +381,7 @@ export default function Organizador() {
                 </button>
                 <button
                   type="submit"
-                  disabled={loading}
+                  disabled={loading || (!isAdmin && !temCpf)}
                   className="flex-2 bg-[#E35336] hover:bg-[#c84126] text-white font-bold py-3.5 px-6 rounded-lg transition shadow cursor-pointer text-sm disabled:opacity-50"
                 >
                   {loading ? "Enviando..." : "Concluir Cadastro"}

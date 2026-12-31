@@ -15,6 +15,7 @@ function LoginForm() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [mostrarSenha, setMostrarSenha] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
 
@@ -89,14 +90,24 @@ function LoginForm() {
               Esqueci minha senha
             </Link>
           </div>
+          <div className="relative">
           <input
-            type="password"
+            type={mostrarSenha ? "text" : "password"}
             required
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="••••••••"
-            className="w-full border border-gray-300 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#E35336] transition"
+            className="w-full border border-gray-300 rounded-xl px-4 py-3 pr-12 text-sm focus:outline-none focus:border-[#E35336] transition"
           />
+          <button
+            type="button"
+            aria-label={mostrarSenha ? "Ocultar senha" : "Mostrar senha"}
+            onClick={() => setMostrarSenha((v) => !v)}
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-[#E35336]"
+          >
+            {mostrarSenha ? "◉" : "◎"}
+          </button>
+          </div>
         </div>
 
         <button
