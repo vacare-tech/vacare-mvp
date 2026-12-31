@@ -125,6 +125,29 @@ export default function PainelOrganizador() {
     } catch (err) {
       console.error('Erro ao copiar link:', err);
     }
+
+    async function reenviarAjustes(id) {
+      const { error } = await supabase
+        .from('excursoes')
+        .update({
+          status: 'em_analise',
+          motivo_rejeicao: null,
+          verificada: false,
+        })
+        .eq('id', id);
+      if (error) {
+        console.error('Erro ao reenviar ajustes:', error);
+        setErro('Não foi possível reenviar a excursão.');
+        return;
+      }
+      setExcursoes((lista) =>
+        lista.map((item) =>
+          item.id === id
+            ? { ...item, status: 'em_analise', motivo_rejeicao: null, verificada: false }
+            : item
+        )
+      );
+    }
   }
 
   if (loading) {
@@ -267,6 +290,7 @@ export default function PainelOrganizador() {
     publicada: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     rascunho: 'bg-amber-50 text-amber-700 border-amber-200',
     em_analise: 'bg-amber-50 text-amber-800 border-amber-200',
+    ajustes_solicitados: 'bg-amber-100 text-amber-900 border-amber-300',
     rejeitada: 'bg-red-50 text-red-700 border-red-200',
     encerrada: 'bg-gray-100 text-gray-600 border-gray-200',
   };
@@ -275,6 +299,7 @@ export default function PainelOrganizador() {
     publicada: 'Publicada',
     rascunho: 'Rascunho',
     em_analise: 'Em análise',
+    ajustes_solicitados: 'Ajustes solicitados',
     rejeitada: 'Rejeitada',
     encerrada: 'Encerrada',
   };
@@ -470,6 +495,36 @@ export default function PainelOrganizador() {
                     <h2 className="text-xl font-extrabold text-[#324855] leading-snug">
                       {exc.titulo}
                     </h2>
+                    {exc.status === 'ajustes_solicitados' && (
+                      <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 mt-3">
+                        <p className="text-xs font-extrabold text-amber-900">
+                          Ajustes solicitados pela Vacare
+                        </p>
+                        <p className="text-xs text-amber-800 mt-1">
+                          {exc.motivo_rejeicao || 'A equipe solicitou ajustes.'}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => reenviarAjustes(exc.id)}
+                          className="mt-3 bg-amber-600 text-white text-[11px] font-bold px-3 py-2 rounded-lg"
+                        >
+                          Corrigir e reenviar para análise
+                        </button>
+                      </div>
+                    )}
+                    {exc.status === 'rejeitada' && (
+                      <div className="bg-red-50 border border-red-200 rounded-xl p-3 mt-3">
+                        <p className="text-xs font-extrabold text-red-800">
+                          Excursão rejeitada definitivamente
+                        </p>
+                        <p className="text-xs text-red-700 mt-1">
+                          {exc.motivo_rejeicao || 'A equipe rejeitou esta excursão.'}
+                        </p>
+                        <p className="text-[11px] text-red-700 mt-2">
+                          Esta excursão não pode ser reenviada pelo organizador.
+                        </p>
+                      </div>
+                    )}
                     <p className="text-sm text-gray-600 mt-1">
                       {exc.origem} <span className="text-[#E35336] font-bold">→</span>{' '}
                       <strong className="text-[#324855]">{exc.destino}</strong>

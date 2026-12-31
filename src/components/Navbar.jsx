@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import BotaoNotificacoes from '@/components/BotaoNotificacoes';
 import { supabase } from '@/lib/supabase';
 
 export default function Navbar() {
@@ -81,6 +82,8 @@ export default function Navbar() {
         
         <div className="flex items-center gap-4">
           {!loading && user ? (
+            <>
+            <BotaoNotificacoes userId={user.id} />
             <div id="user-menu-container" className="relative">
               <button
                 onClick={() => setDropdownOpen(!dropdownOpen)}
@@ -140,6 +143,7 @@ export default function Navbar() {
                 </div>
               )}
             </div>
+            </>
           ) : !loading ? (
             <div className="flex items-center gap-2 sm:gap-3">
               <Link

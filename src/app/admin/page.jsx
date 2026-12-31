@@ -42,6 +42,7 @@ function badgeStatus(status) {
     publicada: 'bg-emerald-100 text-emerald-700',
     rascunho: 'bg-gray-100 text-gray-600',
     em_analise: 'bg-amber-100 text-amber-800',
+    ajustes_solicitados: 'bg-amber-100 text-amber-800',
     rejeitada: 'bg-red-100 text-red-700',
     encerrada: 'bg-gray-200 text-gray-700',
   };
@@ -71,6 +72,8 @@ export default function AdminPage() {
   const [filtroExcursao, setFiltroExcursao] = useState('todas');
   const [rejeitandoId, setRejeitandoId] = useState(null);
   const [motivoRejeicao, setMotivoRejeicao] = useState('');
+  const [modoFeedback, setModoFeedback] = useState('ajustes');
+  const [chipsSelecionados, setChipsSelecionados] = useState([]);
   const [acaoEmCurso, setAcaoEmCurso] = useState(null);
 
   useEffect(() => {
@@ -179,26 +182,6 @@ export default function AdminPage() {
     setAcaoEmCurso(null);
   }
 
-  async function alternarVerificacao(id, atual) {
-    setAcaoEmCurso(`${id}-verificada`);
-    setErro('');
-    const { error } = await supabase
-      .from('excursoes')
-      .update({ verificada: !atual })
-      .eq('id', id);
-    if (error) {
-      console.error('Erro ao atualizar verificação:', error);
-      setErro(error.message);
-    } else {
-      setExcursoes((lista) =>
-        lista.map((item) =>
-          item.id === id ? { ...item, verificada: !atual } : item,
-        ),
-      );
-    }
-    setAcaoEmCurso(null);
-  }
-
     async function aprovarExcursao(id) {
       setAcaoEmCurso(`${id}-aprovar`);
       setErro('');
@@ -230,18 +213,29 @@ export default function AdminPage() {
       setAcaoEmCurso(null);
     }
 
-    async function rejeitarExcursao(id) {
-      const motivo = motivoRejeicao.trim();
-      if (!motivo) {
-        setErro('Digite o motivo da rejeição.');
+    async function confirmarFeedback(id) {
+      const textoLivre = motivoRejeicao.trim();
+      const outro = chipsSelecionados.includes('Outro motivo');
+      if (outro && !textoLivre) {
+        setErro('Explique o "Outro motivo" no campo complementar.');
         return;
       }
-      setAcaoEmCurso(`${id}-rejeitar`);
+      if (chipsSelecionados.length === 0 && !textoLivre) {
+        setErro('Escolha um motivo pronto ou explique no campo complementar.');
+        return;
+      }
+      const motivo = [
+        ...chipsSelecionados.filter((chip) => chip !== 'Outro motivo'),
+        textoLivre,
+      ].filter(Boolean).join(' — ');
+      const statusNovo =
+        modoFeedback === 'ajustes' ? 'ajustes_solicitados' : 'rejeitada';
+      setAcaoEmCurso(`${id}-${statusNovo}`);
       setErro('');
       const { error } = await supabase
         .from('excursoes')
         .update({
-          status: 'rejeitada',
+          status: statusNovo,
           verificada: false,
           motivo_rejeicao: motivo,
         })
@@ -255,7 +249,7 @@ export default function AdminPage() {
             item.id === id
               ? {
                   ...item,
-                  status: 'rejeitada',
+                  status: statusNovo,
                   verificada: false,
                   motivo_rejeicao: motivo,
                 }
@@ -264,6 +258,7 @@ export default function AdminPage() {
         );
         setRejeitandoId(null);
         setMotivoRejeicao('');
+        setChipsSelecionados([]);
       }
       setAcaoEmCurso(null);
     }
@@ -458,7 +453,11 @@ export default function AdminPage() {
                       <div className="flex flex-wrap items-center gap-2">
                         <h2 className="font-extrabold text-lg">{item.nome || 'Sem nome'}</h2>
                         <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${badgeStatus(item.status)}`}>
-                          {item.status || 'sem status'}
+                          {item.status === 'ajustes_solicitados'
+                            ? 'Ajustes solicitados'
+                            : item.status === 'rejeitada'
+                            ? 'Rejeitada definitivamente'
+                            : item.status || 'sem status'}
                         </span>
                       </div>
                       <p className="text-sm text-gray-600 mt-1">{item.email}</p>
@@ -564,58 +563,103 @@ export default function AdminPage() {
                   </div>
                   <div className="flex flex-col gap-2 self-start lg:self-auto">
                     {item.visibilidade === 'publica' &&
-                      ['em_analise', 'rejeitada', 'publicada'].includes(item.status) && (
+                      ['em_analise', 'ajustes_solicitados', 'publicada'].includes(item.status) && (
                         <>
+                          {!item.verificada && (
+                            <button
+                              disabled={acaoEmCurso !== null}
+                              onClick={() => aprovarExcursao(item.id)}
+                              className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold disabled:opacity-40"
+                            >
+                              Aprovar e publicar
+                            </button>
+                          )}
                           <button
                             disabled={acaoEmCurso !== null}
-                            onClick={() => aprovarExcursao(item.id)}
-                            className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold disabled:opacity-40"
+                            onClick={() => {
+                              setRejeitandoId(item.id);
+                              setMotivoRejeicao('');
+                              setChipsSelecionados([]);
+                              setModoFeedback('ajustes');
+                            }}
+                            className="px-4 py-2 rounded-lg bg-amber-500 text-white text-xs font-bold disabled:opacity-40"
                           >
-                            Aprovar e publicar
+                            Pedir ajustes
                           </button>
                           <button
                             disabled={acaoEmCurso !== null}
                             onClick={() => {
                               setRejeitandoId(item.id);
                               setMotivoRejeicao('');
+                              setChipsSelecionados([]);
+                              setModoFeedback('rejeitar');
                             }}
                             className="px-4 py-2 rounded-lg bg-red-600 text-white text-xs font-bold disabled:opacity-40"
                           >
-                            Rejeitar
+                            Rejeitar definitivamente
                           </button>
                         </>
                       )}
                     {rejeitandoId === item.id && (
-                      <div className="bg-red-50 border border-red-200 rounded-lg p-3">
+                      <div className={`rounded-lg p-3 border ${
+                        modoFeedback === 'ajustes'
+                          ? 'bg-amber-50 border-amber-200'
+                          : 'bg-red-50 border-red-200'
+                      }`}>
+                        <p className="text-xs font-bold text-[#324855] mb-2">
+                          {modoFeedback === 'ajustes'
+                            ? 'Pedir ajustes permite correção e reenvio.'
+                            : 'Rejeitar definitivamente bloqueia o reenvio.'}
+                        </p>
+                        <div className="flex flex-wrap gap-2 mb-3">
+                          {[
+                            'Hospedagem / hotel não localizado ou sem comprovação',
+                            'Informações incompletas (roteiro, datas ou embarque)',
+                            'Transporte / empresa de ônibus não identificada',
+                            'Preço, sinal ou política de cancelamento inconsistente',
+                            'Título, rota ou descrição fora do padrão da vitrine',
+                            'Suspeita de fraude ou violação das regras da Vacare',
+                            'Outro motivo',
+                          ].map((chip) => (
+                            <button
+                              key={chip}
+                              type="button"
+                              onClick={() =>
+                                setChipsSelecionados((lista) =>
+                                  lista.includes(chip)
+                                    ? lista.filter((x) => x !== chip)
+                                    : [...lista, chip]
+                                )
+                              }
+                              className={`text-[10px] font-bold px-2 py-1 rounded-full border ${
+                                chipsSelecionados.includes(chip)
+                                  ? 'bg-[#324855] text-white border-[#324855]'
+                                  : 'bg-white text-gray-600 border-gray-300'
+                              }`}
+                            >
+                              {chip}
+                            </button>
+                          ))}
+                        </div>
                         <textarea
                           rows={3}
                           value={motivoRejeicao}
                           onChange={(e) => setMotivoRejeicao(e.target.value)}
-                          placeholder="Motivo obrigatório da rejeição"
+                          placeholder="Campo complementar obrigatório se escolher “Outro motivo”"
                           className="w-full border border-red-200 rounded-lg px-3 py-2 text-xs"
                         />
                         <button
                           disabled={acaoEmCurso !== null}
-                          onClick={() => rejeitarExcursao(item.id)}
-                          className="mt-2 px-3 py-2 rounded-lg bg-red-700 text-white text-xs font-bold disabled:opacity-40"
+                          onClick={() => confirmarFeedback(item.id)}
+                          className={`mt-2 px-3 py-2 rounded-lg text-white text-xs font-bold disabled:opacity-40 ${
+                            modoFeedback === 'ajustes' ? 'bg-amber-600' : 'bg-red-700'
+                          }`}
                         >
-                          Confirmar rejeição
+                          {modoFeedback === 'ajustes'
+                            ? 'Confirmar pedido de ajustes'
+                            : 'Confirmar rejeição definitiva'}
                         </button>
                       </div>
-                    )}
-                    {/* Viagens só por link nunca recebem verificação da Vacare. */}
-                    {item.visibilidade !== 'link' && (
-                      <button
-                        disabled={acaoEmCurso !== null}
-                        onClick={() => alternarVerificacao(item.id, item.verificada)}
-                        className={`px-4 py-2 rounded-lg text-xs font-bold transition disabled:opacity-40 ${
-                          item.verificada
-                            ? 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-                            : 'bg-[#E35336] text-white hover:bg-[#c84126]'
-                        }`}
-                      >
-                        {item.verificada ? 'Remover verificação' : 'Marcar como verificada'}
-                      </button>
                     )}
                     <Link
                       href={`/excursoes/${item.id}`}

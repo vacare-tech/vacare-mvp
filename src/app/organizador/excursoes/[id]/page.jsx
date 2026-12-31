@@ -340,6 +340,10 @@ export default function CockpitExcursao() {
   async function handleSalvarEdicao(e) {
     e.preventDefault();
     if (salvandoEdicao) return;
+    if (excursao.status === 'rejeitada' && !modoAdmin) {
+      setErroEdicao('Excursão rejeitada definitivamente não pode ser editada ou reenviada.');
+      return;
+    }
     setErroEdicao('');
     setSucessoEdicao('');
 
@@ -702,25 +706,38 @@ export default function CockpitExcursao() {
           </section>
         )}
 
-        {excursao.status === 'rejeitada' && (
-          <section className="bg-red-50 border border-red-200 rounded-2xl p-4 mb-6">
-            <p className="text-sm font-extrabold text-red-800">
-              Excursão rejeitada pela equipe Vacare.
+        {excursao.status === 'ajustes_solicitados' && (
+          <section className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-6">
+            <p className="text-sm font-extrabold text-amber-900">
+              Ajustes solicitados pela Vacare
             </p>
-            <p className="text-xs text-red-700 mt-1">
+            <p className="text-xs text-amber-800 mt-1">
               Motivo: {excursao.motivo_rejeicao || 'Não informado.'}
-            </p>
-            <p className="text-xs text-red-700 mt-2">
-              Corrija os dados na aba "Dados & Divulgação" e depois reenvie para análise.
             </p>
             <button
               type="button"
               disabled={salvandoEdicao}
               onClick={handleReenviarAnalise}
-              className="mt-3 bg-[#E35336] hover:bg-[#c84126] disabled:opacity-50 text-white text-xs font-bold px-4 py-2.5 rounded-xl cursor-pointer"
+              className="mt-3 bg-amber-600 disabled:opacity-50 text-white text-xs font-bold px-4 py-2.5 rounded-xl"
             >
-              {salvandoEdicao ? 'Reenviando...' : 'Reenviar para análise'}
+              {salvandoEdicao ? 'Reenviando...' : 'Corrigir e reenviar para análise'}
             </button>
+          </section>
+        )}
+
+        {excursao.status === 'rejeitada' && (
+          <section className="bg-red-50 border border-red-200 rounded-2xl p-4 mb-6">
+            <p className="text-sm font-extrabold text-red-800">
+              Excursão rejeitada definitivamente
+            </p>
+            <p className="text-xs text-red-700 mt-1">
+              Motivo: {excursao.motivo_rejeicao || 'Não informado.'}
+            </p>
+            <p className="text-xs text-red-700 mt-2">
+              {modoAdmin
+                ? 'Modo Admin: o acesso normal ao cockpit permanece disponível.'
+                : 'Esta excursão não pode ser reenviada pelo organizador.'}
+            </p>
           </section>
         )}
 
@@ -1474,7 +1491,7 @@ export default function CockpitExcursao() {
               <div className="pt-2 flex justify-end">
                 <button
                   type="submit"
-                  disabled={salvandoEdicao}
+                  disabled={salvandoEdicao || (excursao.status === 'rejeitada' && !modoAdmin)}
                   className="bg-[#E35336] hover:bg-[#c84126] disabled:opacity-60 text-white font-bold text-sm px-6 py-3 rounded-xl shadow-sm transition cursor-pointer"
                 >
                   {salvandoEdicao ? 'Salvando...' : 'Salvar alterações'}

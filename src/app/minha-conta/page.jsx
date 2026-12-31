@@ -135,6 +135,24 @@ export default function MinhaConta() {
             </span>
           </Link>
 
+          {/* Notificações */}
+          <Link
+            href="/minha-conta/notificacoes"
+            className="flex items-center justify-between p-6 hover:bg-gray-50 transition group"
+          >
+            <div>
+              <h2 className="font-bold text-base text-[#324855] group-hover:text-[#E35336] transition">
+                Notificações
+              </h2>
+              <p className="text-xs text-gray-500 mt-1 font-medium">
+                Veja avisos de aprovações, reservas e pagamentos
+              </p>
+            </div>
+            <span className="text-[#E35336] text-xl font-bold group-hover:translate-x-1 transition-transform">
+              →
+            </span>
+          </Link>
+
           {/* Alterar senha */}
           <Link
             href="/esqueci-senha"
