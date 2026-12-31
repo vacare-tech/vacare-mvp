@@ -41,6 +41,8 @@ function badgeStatus(status) {
     rejeitado: 'bg-red-100 text-red-700',
     publicada: 'bg-emerald-100 text-emerald-700',
     rascunho: 'bg-gray-100 text-gray-600',
+    em_analise: 'bg-amber-100 text-amber-800',
+    rejeitada: 'bg-red-100 text-red-700',
     encerrada: 'bg-gray-200 text-gray-700',
   };
   return cores[status] || 'bg-gray-100 text-gray-600';
@@ -66,6 +68,9 @@ export default function AdminPage() {
   const [excursoes, setExcursoes] = useState([]);
   const [mensagens, setMensagens] = useState([]);
   const [filtroOrganizadores, setFiltroOrganizadores] = useState('todos');
+  const [filtroExcursao, setFiltroExcursao] = useState('todas');
+  const [rejeitandoId, setRejeitandoId] = useState(null);
+  const [motivoRejeicao, setMotivoRejeicao] = useState('');
   const [acaoEmCurso, setAcaoEmCurso] = useState(null);
 
   useEffect(() => {
@@ -128,6 +133,9 @@ export default function AdminPage() {
 
   const pendentes = organizadores.filter((item) => item.status === 'pendente').length;
   const verificadas = excursoes.filter((item) => item.verificada).length;
+  const pendentesAnalise = excursoes.filter(
+    (item) => item.status === 'em_analise' && item.visibilidade === 'publica'
+  ).length;
 
   const organizadoresFiltrados = useMemo(() => {
     if (filtroOrganizadores === 'todos') return organizadores;
@@ -138,6 +146,20 @@ export default function AdminPage() {
     }[filtroOrganizadores];
     return organizadores.filter((item) => item.status === status);
   }, [organizadores, filtroOrganizadores]);
+
+  const excursoesOrdenadas = useMemo(() => {
+    const lista = [...excursoes].sort((a, b) => {
+      const aPendente = a.status === 'em_analise' && a.visibilidade === 'publica';
+      const bPendente = b.status === 'em_analise' && b.visibilidade === 'publica';
+      return Number(bPendente) - Number(aPendente);
+    });
+    if (filtroExcursao === 'pendentes') {
+      return lista.filter(
+        (item) => item.status === 'em_analise' && item.visibilidade === 'publica'
+      );
+    }
+    return lista;
+  }, [excursoes, filtroExcursao]);
 
   async function alterarStatus(id, status) {
     setAcaoEmCurso(`${id}-${status}`);
@@ -173,6 +195,97 @@ export default function AdminPage() {
           item.id === id ? { ...item, verificada: !atual } : item,
         ),
       );
+    }
+
+    async function aprovarExcursao(id) {
+      setAcaoEmCurso(`${id}-aprovar`);
+      setErro('');
+      const { error } = await supabase
+        .from('excursoes')
+        .update({
+          status: 'publicada',
+          verificada: true,
+          motivo_rejeicao: null,
+        })
+        .eq('id', id);
+      if (error) {
+        console.error('Erro ao aprovar excursão:', error);
+        setErro(error.message);
+      } else {
+        setExcursoes((lista) =>
+          lista.map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  status: 'publicada',
+                  verificada: true,
+                  motivo_rejeicao: null,
+                }
+              : item
+          )
+        );
+      }
+      setAcaoEmCurso(null);
+    }
+
+    async function rejeitarExcursao(id) {
+      const motivo = motivoRejeicao.trim();
+      if (!motivo) {
+        setErro('Digite o motivo da rejeição.');
+        return;
+      }
+      setAcaoEmCurso(`${id}-rejeitar`);
+      setErro('');
+      const { error } = await supabase
+        .from('excursoes')
+        .update({
+          status: 'rejeitada',
+          verificada: false,
+          motivo_rejeicao: motivo,
+        })
+        .eq('id', id);
+      if (error) {
+        console.error('Erro ao rejeitar excursão:', error);
+        setErro(error.message);
+      } else {
+        setExcursoes((lista) =>
+          lista.map((item) =>
+            item.id === id
+              ? {
+                  ...item,
+                  status: 'rejeitada',
+                  verificada: false,
+                  motivo_rejeicao: motivo,
+                }
+              : item
+          )
+        );
+        setRejeitandoId(null);
+        setMotivoRejeicao('');
+      }
+      setAcaoEmCurso(null);
+    }
+
+    async function encerrarExcursao(id) {
+      setAcaoEmCurso(`${id}-encerrar`);
+      setErro('');
+      const { error } = await supabase
+        .from('excursoes')
+        .update({ status: 'encerrada', verificada: false })
+        .eq('id', id);
+      if (error) {
+        console.error('Erro ao encerrar excursão:', error);
+        setErro(error.message);
+      } else {
+        setExcursoes((lista) =>
+          lista.map((item) =>
+            item.id === id
+              ? { ...item, status: 'encerrada', verificada: false }
+              : item
+          )
+        );
+      }
+      setAcaoEmCurso(null);
     }
     setAcaoEmCurso(null);
   }
@@ -369,7 +482,31 @@ export default function AdminPage() {
 
         {aba === 'excursoes' && (
           <section className="space-y-4">
-            {excursoes.map((item) => (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setFiltroExcursao('pendentes')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold ${
+                  filtroExcursao === 'pendentes'
+                    ? 'bg-amber-500 text-white'
+                    : 'bg-amber-50 text-amber-800 border border-amber-200'
+                }`}
+              >
+                Pendentes de análise ({pendentesAnalise})
+              </button>
+              <button
+                type="button"
+                onClick={() => setFiltroExcursao('todas')}
+                className={`px-4 py-2 rounded-xl text-xs font-bold ${
+                  filtroExcursao === 'todas'
+                    ? 'bg-[#324855] text-white'
+                    : 'bg-white text-gray-600 border border-gray-200'
+                }`}
+              >
+                Todas ({excursoes.length})
+              </button>
+            </div>
+            {excursoesOrdenadas.map((item) => (
               <article key={item.id} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                 <div className="flex flex-col lg:flex-row lg:justify-between gap-4">
                   <div>
@@ -397,25 +534,76 @@ export default function AdminPage() {
                         {item.status || 'sem status'}
                       </span>
                       <span className="bg-gray-100 text-gray-600 px-2.5 py-1 rounded-full text-xs font-bold">
-                        {item.visibilidade === 'link' ? 'Só por link' : 'Pública'}
+                        {item.visibilidade === 'link'
+                          ? 'Só por link (não requer análise)'
+                          : 'Vitrine Pública'}
                       </span>
                     </div>
                   </div>
-                  <button
-                    disabled={acaoEmCurso !== null}
-                    onClick={() => alternarVerificacao(item.id, item.verificada)}
-                    className={`self-start lg:self-auto px-4 py-2 rounded-lg text-xs font-bold transition disabled:opacity-40 ${
-                      item.verificada
-                        ? 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-                        : 'bg-[#E35336] text-white hover:bg-[#c84126]'
-                    }`}
-                  >
-                    {item.verificada ? 'Remover verificação' : 'Marcar como verificada'}
-                  </button>
+                  <div className="flex flex-col gap-2 self-start lg:self-auto">
+                    {item.visibilidade === 'publica' &&
+                      ['em_analise', 'rejeitada', 'publicada'].includes(item.status) && (
+                        <>
+                          <button
+                            disabled={acaoEmCurso !== null}
+                            onClick={() => aprovarExcursao(item.id)}
+                            className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold disabled:opacity-40"
+                          >
+                            Aprovar e publicar
+                          </button>
+                          <button
+                            disabled={acaoEmCurso !== null}
+                            onClick={() => {
+                              setRejeitandoId(item.id);
+                              setMotivoRejeicao('');
+                            }}
+                            className="px-4 py-2 rounded-lg bg-red-600 text-white text-xs font-bold disabled:opacity-40"
+                          >
+                            Rejeitar
+                          </button>
+                        </>
+                      )}
+                    {rejeitandoId === item.id && (
+                      <div className="bg-red-50 border border-red-200 rounded-lg p-3">
+                        <textarea
+                          rows={3}
+                          value={motivoRejeicao}
+                          onChange={(e) => setMotivoRejeicao(e.target.value)}
+                          placeholder="Motivo obrigatório da rejeição"
+                          className="w-full border border-red-200 rounded-lg px-3 py-2 text-xs"
+                        />
+                        <button
+                          disabled={acaoEmCurso !== null}
+                          onClick={() => rejeitarExcursao(item.id)}
+                          className="mt-2 px-3 py-2 rounded-lg bg-red-700 text-white text-xs font-bold disabled:opacity-40"
+                        >
+                          Confirmar rejeição
+                        </button>
+                      </div>
+                    )}
+                    <button
+                      disabled={acaoEmCurso !== null}
+                      onClick={() => alternarVerificacao(item.id, item.verificada)}
+                      className={`px-4 py-2 rounded-lg text-xs font-bold transition disabled:opacity-40 ${
+                        item.verificada
+                          ? 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                          : 'bg-[#E35336] text-white hover:bg-[#c84126]'
+                      }`}
+                    >
+                      {item.verificada ? 'Remover verificação' : 'Marcar como verificada'}
+                    </button>
+                    <button
+                      disabled={acaoEmCurso !== null || item.status === 'encerrada'}
+                      onClick={() => encerrarExcursao(item.id)}
+                      className="px-4 py-2 rounded-lg border border-gray-300 text-gray-700 text-xs font-bold disabled:opacity-40"
+                    >
+                      Encerrar
+                    </button>
+                  </div>
                 </div>
               </article>
             ))}
-            {excursoes.length === 0 && (
+            {excursoesOrdenadas.length === 0 && (
               <p className="text-sm text-gray-500 bg-white rounded-2xl p-6 text-center">
                 Nenhuma excursão cadastrada.
               </p>

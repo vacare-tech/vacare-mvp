@@ -31,6 +31,7 @@ export default function PublicaExcursaoDetalhes() {
   const [sessao, setSessao] = useState(null);
   const [excursao, setExcursao] = useState(null);
   const [naoEncontrada, setNaoEncontrada] = useState(false);
+  const [indisponivelStatus, setIndisponivelStatus] = useState(false);
 
   // Estados do formulário de reserva
   const [nomeCompleto, setNomeCompleto] = useState('');
@@ -69,16 +70,21 @@ export default function PublicaExcursaoDetalhes() {
           .from('excursoes')
           .select('*')
           .eq('id', excursaoId)
-          .in('visibilidade', ['publica', 'link'])
           .maybeSingle();
 
         if (
           excError ||
           !excData ||
-          excData.status !== 'publicada' ||
           !['publica', 'link'].includes(excData.visibilidade)
         ) {
           setNaoEncontrada(true);
+          return;
+        }
+
+        if (excData.status !== 'publicada') {
+          setIndisponivelStatus(true);
+          setExcursao(excData);
+          setLoading(false);
           return;
         }
 
@@ -206,7 +212,33 @@ export default function PublicaExcursaoDetalhes() {
               Excursão indisponível
             </h1>
             <p className="text-sm text-gray-500 mb-6">
-              Esta excursão não existe, foi encerrada ou o link está incorreto.
+              Esta excursão não está disponível para reservas no momento. Pode estar em análise,
+              salva como rascunho, rejeitada, encerrada ou o link pode estar incorreto.
+            </p>
+            <Link
+              href="/"
+              className="inline-block bg-[#E35336] hover:bg-[#c84126] text-white text-sm font-bold px-6 py-3 rounded-xl transition"
+            >
+              Voltar para o início
+            </Link>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (indisponivelStatus) {
+    return (
+      <div className="min-h-screen bg-[#F8F8F8] font-sans text-[#324855]">
+        <Navbar />
+        <main className="max-w-xl mx-auto px-4 py-20 text-center">
+          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-8">
+            <h1 className="text-2xl font-extrabold text-[#324855] mb-2">
+              Excursão não disponível
+            </h1>
+            <p className="text-sm text-gray-500 mb-6">
+              Esta excursão ainda não está publicada para reservas. Ela pode estar em análise,
+              salva como rascunho ou ter sido rejeitada.
             </p>
             <Link
               href="/"
@@ -254,7 +286,7 @@ export default function PublicaExcursaoDetalhes() {
           <div className="lg:col-span-7 space-y-6">
             <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 md:p-8">
               <div className="flex flex-wrap items-center gap-2 mb-3">
-                {excursao.verificada && (
+                {excursao.verificada && excursao.visibilidade === 'publica' && (
                   <span className="bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold px-3 py-1 rounded-full">
                     ✓ Excursão Verificada
                   </span>
@@ -373,6 +405,20 @@ export default function PublicaExcursaoDetalhes() {
                   >
                     Ver minhas viagens
                   </Link>
+
+                  {excursao.status === 'publicada' &&
+                    (excursao.visibilidade === 'link' || !excursao.verificada) && (
+                      <div className="bg-amber-50 border border-amber-300 rounded-2xl p-5 mb-6">
+                        <h2 className="text-base font-extrabold text-amber-900">
+                          Viagem privada (não verificada pela Vacare)
+                        </h2>
+                        <p className="text-sm text-amber-800 mt-2 leading-relaxed">
+                          Esta excursão foi criada no modo só por link e é gerenciada diretamente pelo
+                          organizador, sem verificação prévia da equipe Vacare. Reserve e faça pagamentos
+                          apenas se você conhecer e confiar em quem está organizando.
+                        </p>
+                      </div>
+                    )}
                 </div>
               )}
 

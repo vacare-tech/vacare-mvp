@@ -238,6 +238,16 @@ export default function PainelOrganizador() {
       count: excursoes.filter((e) => e.status === 'publicada').length,
     },
     {
+      id: 'em_analise',
+      label: 'Em análise',
+      count: excursoes.filter((e) => e.status === 'em_analise').length,
+    },
+    {
+      id: 'rejeitada',
+      label: 'Rejeitadas',
+      count: excursoes.filter((e) => e.status === 'rejeitada').length,
+    },
+    {
       id: 'rascunho',
       label: 'Rascunhos',
       count: excursoes.filter((e) => e.status === 'rascunho').length,
@@ -252,12 +262,16 @@ export default function PainelOrganizador() {
   const badgeStatus = {
     publicada: 'bg-emerald-50 text-emerald-700 border-emerald-200',
     rascunho: 'bg-amber-50 text-amber-700 border-amber-200',
+    em_analise: 'bg-amber-50 text-amber-800 border-amber-200',
+    rejeitada: 'bg-red-50 text-red-700 border-red-200',
     encerrada: 'bg-gray-100 text-gray-600 border-gray-200',
   };
 
   const labelStatus = {
     publicada: 'Publicada',
     rascunho: 'Rascunho',
+    em_analise: 'Em análise',
+    rejeitada: 'Rejeitada',
     encerrada: 'Encerrada',
   };
 
@@ -378,6 +392,12 @@ export default function PainelOrganizador() {
                 (p) => p.status_pagamento !== 'cancelado'
               );
               const ativos = passageirosAtivos.length;
+              const pagantesConfirmados = passageirosAtivos.filter(
+                (p) =>
+                  p.status_pagamento === 'sinal' ||
+                  p.status_pagamento === 'quitado' ||
+                  Number(p.valor_pago || 0) > 0
+              ).length;
               const vagasTotais = Number(exc.vagas_totais || exc.vagas_disponiveis || 40);
               const pctOcupacao = Math.min(100, Math.round((ativos / vagasTotais) * 100));
 
@@ -397,7 +417,8 @@ export default function PainelOrganizador() {
                     ? 0
                     : Math.ceil(custoFixo / margem)
                   : null;
-              const viagemPaga = magicNumber !== null && ativos >= magicNumber;
+              const viagemPaga =
+                magicNumber !== null && pagantesConfirmados >= magicNumber;
               const pctMagic =
                 magicNumber !== null && vagasTotais > 0
                   ? Math.min(100, Math.round((magicNumber / vagasTotais) * 100))
@@ -439,12 +460,17 @@ export default function PainelOrganizador() {
                     <p className="text-xs font-medium text-gray-500 mt-1.5">
                       {formatarData(exc.data_ida)} até {formatarData(exc.data_volta)}
                     </p>
+                    {exc.status === 'rejeitada' && (
+                      <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-lg p-2 mt-3">
+                        Motivo: {exc.motivo_rejeicao || 'Não informado.'}
+                      </p>
+                    )}
 
                     {/* Ocupação e Termômetro do Magic Number */}
                     <div className="mt-5 p-4 rounded-xl bg-[#F8F8F8] border border-gray-100">
                       <div className="flex items-center justify-between text-xs font-bold mb-2">
                         <span className="text-[#324855]">
-                          Ocupação: {ativos} / {vagasTotais} vagas
+                          Reservas: {ativos} / {vagasTotais} vagas
                         </span>
                         <span className="text-gray-500">{pctOcupacao}%</span>
                       </div>
@@ -472,6 +498,9 @@ export default function PainelOrganizador() {
                       </div>
 
                       <div className="mt-2.5 text-xs font-semibold">
+                        <p className="text-gray-500 mb-1">
+                          Pagantes confirmados: {pagantesConfirmados}
+                        </p>
                         {!temCustos ? (
                           <p className="text-gray-500">
                             Adicione custos no painel da viagem para calcular o Magic Number.
@@ -491,9 +520,11 @@ export default function PainelOrganizador() {
                           </p>
                         ) : (
                           <p className="text-amber-700">
-                            Faltam {magicNumber - ativos}{' '}
-                            {magicNumber - ativos === 1 ? 'passageiro' : 'passageiros'} para a
-                            viagem se pagar (Magic Number: {magicNumber}).
+                            Faltam {Math.max(0, magicNumber - pagantesConfirmados)}{' '}
+                            {magicNumber - pagantesConfirmados === 1
+                              ? 'pagante confirmado'
+                              : 'pagantes confirmados'} para a viagem se pagar
+                            (Magic Number: {magicNumber}).
                           </p>
                         )}
                       </div>

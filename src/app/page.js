@@ -86,6 +86,7 @@ export default function Home() {
           .select("*")
           .eq("status", "publicada")
           .eq("visibilidade", "publica")
+          .eq("verificada", true)
           .order("data_ida", { ascending: true });
 
         if (!error && data && data.length > 0) {

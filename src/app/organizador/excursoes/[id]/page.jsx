@@ -5,12 +5,52 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import AbaPassageiros from '@/components/AbaPassageiros';
+import SeletorCidade from '@/components/SeletorCidade';
 import { supabase } from '@/lib/supabase';
 import {
   calcularCustoTotal,
   calcularResumoFinanceiro,
   simularCenario,
 } from '@/lib/magicNumber';
+
+function dataLocalIso(data = new Date()) {
+  const ano = data.getFullYear();
+  const mes = String(data.getMonth() + 1).padStart(2, '0');
+  const dia = String(data.getDate()).padStart(2, '0');
+  return `${ano}-${mes}-${dia}`;
+}
+
+function somarAnos(dataIso, anos) {
+  const data = new Date(`${dataIso}T12:00:00`);
+  data.setFullYear(data.getFullYear() + anos);
+  return dataLocalIso(data);
+}
+
+function somarDias(dataIso, dias) {
+  const data = new Date(`${dataIso}T12:00:00`);
+  data.setDate(data.getDate() + dias);
+  return dataLocalIso(data);
+}
+
+function diasEntre(inicio, fim) {
+  return Math.round(
+    (new Date(`${fim}T12:00:00`) - new Date(`${inicio}T12:00:00`)) / 86400000
+  );
+}
+
+function tituloValido(titulo) {
+  const texto = titulo.trim();
+  const letras = texto.match(/[A-Za-zÀ-ÖØ-öø-ÿ]/g) || [];
+  const permitido =
+    /^[A-Za-zÀ-ÖØ-öø-ÿ0-9\s\-,.:\/()&+'!?]+$/u.test(texto);
+  return (
+    texto.length >= 5 &&
+    texto.length <= 100 &&
+    letras.length >= 3 &&
+    permitido &&
+    !/@@@|;|\[|\]|=/.test(texto)
+  );
+}
 
 function formatarMoeda(valor) {
   return Number(valor || 0).toLocaleString('pt-BR', {
@@ -42,12 +82,16 @@ const LABEL_CATEGORIA = Object.fromEntries(
 const BADGE_STATUS = {
   publicada: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   rascunho: 'bg-amber-50 text-amber-700 border-amber-200',
+  em_analise: 'bg-amber-50 text-amber-800 border-amber-200',
+  rejeitada: 'bg-red-50 text-red-700 border-red-200',
   encerrada: 'bg-gray-100 text-gray-600 border-gray-200',
 };
 
 const LABEL_STATUS = {
   publicada: 'Publicada',
   rascunho: 'Rascunho',
+  em_analise: 'Em análise',
+  rejeitada: 'Rejeitada',
   encerrada: 'Encerrada',
 };
 
@@ -112,6 +156,9 @@ export default function CockpitExcursao() {
   const [erroEdicao, setErroEdicao] = useState('');
   const [sucessoEdicao, setSucessoEdicao] = useState('');
   const [salvandoDecisao, setSalvandoDecisao] = useState(false);
+  const hoje = dataLocalIso();
+  const maxDataIda = somarAnos(hoje, 2);
+  const maxDataVoltaEdicao = editDataIda ? somarDias(editDataIda, 90) : '';
 
   function preencherFormularioEdicao(exc) {
     setEditTitulo(exc.titulo || '');
@@ -282,6 +329,7 @@ export default function CockpitExcursao() {
 
   async function handleSalvarEdicao(e) {
     e.preventDefault();
+    if (salvandoEdicao) return;
     setErroEdicao('');
     setSucessoEdicao('');
 
@@ -294,13 +342,37 @@ export default function CockpitExcursao() {
       setErroEdicao('Preencha título, origem e destino da excursão.');
       return;
     }
+    if (!tituloValido(editTitulo)) {
+      setErroEdicao(
+        'O título deve ter 5 a 100 caracteres, ao menos 3 letras e apenas letras, números, espaços e pontuação comum.'
+      );
+      return;
+    }
+    if (!editOrigem.includes(' - ') || !editDestino.includes(' - ')) {
+      setErroEdicao('Escolha origem e destino usando UF e município.');
+      return;
+    }
     if (!editDataIda || !editDataVolta) {
       setErroEdicao('Informe as datas de ida e volta.');
+      return;
+    }
+    if (editDataIda > maxDataIda) {
+      setErroEdicao('A data de ida pode ser no máximo 2 anos à frente.');
       return;
     }
     if (editDataVolta < editDataIda) {
       setErroEdicao('A data de volta precisa ser igual ou posterior à data de ida.');
       return;
+    }
+    if (diasEntre(editDataIda, editDataVolta) > 90) {
+      setErroEdicao('A data de volta pode ser no máximo 90 dias após a ida.');
+      return;
+    }
+    if (editDataCorte) {
+      if (editDataCorte > editDataIda || editDataCorte > maxDataIda) {
+        setErroEdicao('A data de corte deve ser até a ida e no máximo 2 anos à frente.');
+        return;
+      }
     }
     if (!Number.isFinite(precoNum) || precoNum <= 0) {
       setErroEdicao('Informe um preço válido maior que zero.');
@@ -367,6 +439,32 @@ export default function CockpitExcursao() {
       return;
     }
 
+    async function handleReenviarAnalise() {
+      setErroGeral('');
+      setSalvandoEdicao(true);
+      try {
+        const { data, error } = await supabase
+          .from('excursoes')
+          .update({
+            status: 'em_analise',
+            motivo_rejeicao: null,
+            verificada: false,
+          })
+          .eq('id', excursao.id)
+          .select('*')
+          .single();
+        if (error) throw error;
+        setExcursao(data);
+        setEditStatus('em_analise');
+        setSucessoEdicao('Excursão reenviada para análise da equipe Vacare.');
+      } catch (err) {
+        console.error('Erro ao reenviar para análise:', err);
+        setErroGeral('Não foi possível reenviar para análise.');
+      } finally {
+        setSalvandoEdicao(false);
+      }
+    }
+
     setErroGeral('');
     setSalvandoDecisao(true);
     try {
@@ -424,6 +522,12 @@ export default function CockpitExcursao() {
 
   // Cálculos em tempo real
   const ativos = passageiros.filter((p) => p.status_pagamento !== 'cancelado');
+  const pagantesConfirmados = ativos.filter(
+    (p) =>
+      p.status_pagamento === 'sinal' ||
+      p.status_pagamento === 'quitado' ||
+      Number(p.valor_pago || 0) > 0
+  ).length;
   const receitaRecebida = ativos.reduce((acc, p) => acc + Number(p.valor_pago || 0), 0);
 
   const custosFixos = custos.filter((c) => c.tipo === 'fixo');
@@ -451,7 +555,8 @@ export default function CockpitExcursao() {
 
   const custoAtual = custoFixo + custoVar * ativos.length;
   const saldoAtual = receitaRecebida - custoAtual;
-  const viagemPaga = magicNumber !== null && ativos.length >= magicNumber;
+  const viagemPaga =
+    magicNumber !== null && pagantesConfirmados >= magicNumber;
   const diasParaCorte = excursao.data_corte
     ? Math.ceil(
         (new Date(`${String(excursao.data_corte).split('T')[0]}T23:59:59`) -
@@ -514,7 +619,7 @@ export default function CockpitExcursao() {
                   {excursao.visibilidade === 'link' ? 'Só por link' : 'Pública'}
                 </span>
                 <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#FFD0C7]/50 text-[#E35336]">
-                  {ativos.length} / {vagasTotais} vagas preenchidas
+                  {ativos.length} reservas • {pagantesConfirmados} pagantes confirmados
                 </span>
               </div>
 
@@ -549,6 +654,39 @@ export default function CockpitExcursao() {
             </div>
           </div>
         </header>
+
+        {excursao.status === 'em_analise' && (
+          <section className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-6">
+            <p className="text-sm font-extrabold text-amber-900">
+              Em análise pela equipe Vacare.
+            </p>
+            <p className="text-xs text-amber-800 mt-1">
+              Assim que aprovada, ela entra na vitrine com o selo Verificada.
+            </p>
+          </section>
+        )}
+
+        {excursao.status === 'rejeitada' && (
+          <section className="bg-red-50 border border-red-200 rounded-2xl p-4 mb-6">
+            <p className="text-sm font-extrabold text-red-800">
+              Excursão rejeitada pela equipe Vacare.
+            </p>
+            <p className="text-xs text-red-700 mt-1">
+              Motivo: {excursao.motivo_rejeicao || 'Não informado.'}
+            </p>
+            <p className="text-xs text-red-700 mt-2">
+              Corrija os dados na aba "Dados & Divulgação" e depois reenvie para análise.
+            </p>
+            <button
+              type="button"
+              disabled={salvandoEdicao}
+              onClick={handleReenviarAnalise}
+              className="mt-3 bg-[#E35336] hover:bg-[#c84126] disabled:opacity-50 text-white text-xs font-bold px-4 py-2.5 rounded-xl cursor-pointer"
+            >
+              {salvandoEdicao ? 'Reenviando...' : 'Reenviar para análise'}
+            </button>
+          </section>
+        )}
 
         {excursao.data_corte && (
           <section className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 mb-6 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
@@ -709,7 +847,8 @@ export default function CockpitExcursao() {
                     </span>
                   ) : (
                     <span className="text-[#E35336]">
-                      Faltam {magicNumber - ativos.length} para empatar.
+                      Faltam {Math.max(0, magicNumber - pagantesConfirmados)} pagantes confirmados para empatar.
+                      {' '}Reservas atuais: {ativos.length}.
                     </span>
                   )}
                 </p>
@@ -1036,54 +1175,43 @@ export default function CockpitExcursao() {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <SeletorCidade
+                  label="Origem"
+                  value={editOrigem}
+                  onChange={setEditOrigem}
+                  required
+                />
+                <SeletorCidade
+                  label="Destino"
+                  value={editDestino}
+                  onChange={setEditDestino}
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-[#324855] uppercase tracking-wider mb-1.5">
-                    Origem *
+                    Data de corte (opcional)
                   </label>
                   <input
-                    type="text"
-                    required
-                    value={editOrigem}
-                    onChange={(e) => setEditOrigem(e.target.value)}
+                    type="date"
+                    max={editDataIda && editDataIda < maxDataIda ? editDataIda : maxDataIda}
+                    value={editDataCorte}
+                    onChange={(e) => setEditDataCorte(e.target.value)}
                     className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#E35336]"
                   />
                 </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-bold text-[#324855] uppercase tracking-wider mb-1.5">
-                      Data de corte (opcional)
-                    </label>
-                    <input
-                      type="date"
-                      value={editDataCorte}
-                      onChange={(e) => setEditDataCorte(e.target.value)}
-                      className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#E35336]"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-[#324855] uppercase tracking-wider mb-1.5">
-                      Valor do sinal (R$) (opcional)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.01"
-                      value={editValorSinal}
-                      onChange={(e) => setEditValorSinal(e.target.value)}
-                      className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#E35336]"
-                    />
-                  </div>
-                </div>
                 <div>
                   <label className="block text-xs font-bold text-[#324855] uppercase tracking-wider mb-1.5">
-                    Destino *
+                    Valor do sinal (R$) (opcional)
                   </label>
                   <input
-                    type="text"
-                    required
-                    value={editDestino}
-                    onChange={(e) => setEditDestino(e.target.value)}
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={editValorSinal}
+                    onChange={(e) => setEditValorSinal(e.target.value)}
                     className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#E35336]"
                   />
                 </div>
@@ -1097,6 +1225,8 @@ export default function CockpitExcursao() {
                   <input
                     type="date"
                     required
+                    min="2025-01-01"
+                    max={maxDataIda}
                     value={editDataIda}
                     onChange={(e) => setEditDataIda(e.target.value)}
                     className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#E35336]"
@@ -1110,6 +1240,7 @@ export default function CockpitExcursao() {
                     type="date"
                     required
                     min={editDataIda || undefined}
+                    max={maxDataVoltaEdicao || undefined}
                     value={editDataVolta}
                     onChange={(e) => setEditDataVolta(e.target.value)}
                     className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#E35336]"
@@ -1156,7 +1287,12 @@ export default function CockpitExcursao() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button
                     type="button"
-                    onClick={() => setEditVisibilidade('publica')}
+                    onClick={() => {
+                      setEditVisibilidade('publica');
+                      if (excursao.visibilidade === 'link') {
+                        setEditStatus('em_analise');
+                      }
+                    }}
                     className={`text-left p-4 rounded-xl border-2 transition cursor-pointer ${
                       editVisibilidade === 'publica'
                         ? 'border-[#E35336] bg-[#FFD0C7]/20'
@@ -1184,6 +1320,13 @@ export default function CockpitExcursao() {
                     </p>
                   </button>
                 </div>
+                {excursao.visibilidade === 'link' &&
+                  editVisibilidade === 'publica' && (
+                    <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 mt-3 text-xs text-amber-900">
+                      Ao mudar para a vitrine pública, esta excursão será enviada para análise
+                      da equipe Vacare e ficará com status "Em análise".
+                    </div>
+                  )}
               </div>
 
               {/* Status */}
@@ -1192,11 +1335,24 @@ export default function CockpitExcursao() {
                   Status
                 </label>
                 <div className="flex flex-wrap gap-2">
-                  {[
-                    { id: 'publicada', label: 'Publicada' },
-                    { id: 'rascunho', label: 'Rascunho' },
-                    { id: 'encerrada', label: 'Encerrada' },
-                  ].map((st) => (
+                  {(
+                    editVisibilidade === 'link'
+                      ? [
+                          { id: 'publicada', label: 'Publicada' },
+                          { id: 'rascunho', label: 'Rascunho' },
+                          { id: 'encerrada', label: 'Encerrada' },
+                        ]
+                      : [
+                          ...(excursao.visibilidade === 'publica' &&
+                          excursao.status === 'publicada' &&
+                          excursao.verificada
+                            ? [{ id: 'publicada', label: 'Publicada' }]
+                            : []),
+                          { id: 'em_analise', label: 'Em análise' },
+                          { id: 'rascunho', label: 'Rascunho' },
+                          { id: 'encerrada', label: 'Encerrada' },
+                        ]
+                  ).map((st) => (
                     <button
                       key={st.id}
                       type="button"

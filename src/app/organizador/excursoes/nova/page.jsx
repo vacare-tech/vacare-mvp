@@ -4,7 +4,47 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
+import SeletorCidade from '@/components/SeletorCidade';
 import { supabase } from '@/lib/supabase';
+
+function dataLocalIso(data = new Date()) {
+  const ano = data.getFullYear();
+  const mes = String(data.getMonth() + 1).padStart(2, '0');
+  const dia = String(data.getDate()).padStart(2, '0');
+  return `${ano}-${mes}-${dia}`;
+}
+
+function somarAnos(dataIso, anos) {
+  const data = new Date(`${dataIso}T12:00:00`);
+  data.setFullYear(data.getFullYear() + anos);
+  return dataLocalIso(data);
+}
+
+function somarDias(dataIso, dias) {
+  const data = new Date(`${dataIso}T12:00:00`);
+  data.setDate(data.getDate() + dias);
+  return dataLocalIso(data);
+}
+
+function diasEntre(inicio, fim) {
+  return Math.round(
+    (new Date(`${fim}T12:00:00`) - new Date(`${inicio}T12:00:00`)) / 86400000
+  );
+}
+
+function tituloValido(titulo) {
+  const texto = titulo.trim();
+  const letras = texto.match(/[A-Za-zÀ-ÖØ-öø-ÿ]/g) || [];
+  const permitido =
+    /^[A-Za-zÀ-ÖØ-öø-ÿ0-9\s\-,.:\/()&+'!?]+$/u.test(texto);
+  return (
+    texto.length >= 5 &&
+    texto.length <= 100 &&
+    letras.length >= 3 &&
+    permitido &&
+    !/@@@|;|\[|\]|=/.test(texto)
+  );
+}
 
 export default function NovaExcursao() {
   const router = useRouter();
@@ -21,11 +61,14 @@ export default function NovaExcursao() {
   const [preco, setPreco] = useState('');
   const [vagasTotais, setVagasTotais] = useState('40');
   const [visibilidade, setVisibilidade] = useState('publica');
-  const [status, setStatus] = useState('publicada');
+  const [status, setStatus] = useState('em_analise');
   const [imagemUrl, setImagemUrl] = useState('');
   const [descricao, setDescricao] = useState('');
   const [dataCorte, setDataCorte] = useState('');
   const [valorSinal, setValorSinal] = useState('');
+  const hoje = dataLocalIso();
+  const maxDataIda = somarAnos(hoje, 2);
+  const maxDataVolta = dataIda ? somarDias(dataIda, 90) : '';
 
   useEffect(() => {
     async function verificarPermissao() {
@@ -64,6 +107,7 @@ export default function NovaExcursao() {
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (salvando) return;
     setErro('');
 
     const precoNum = Number(preco);
@@ -74,12 +118,48 @@ export default function NovaExcursao() {
       setErro('Preencha título, origem e destino da excursão.');
       return;
     }
+    if (!tituloValido(titulo)) {
+      setErro(
+        'O título deve ter 5 a 100 caracteres, ao menos 3 letras e apenas letras, números, espaços e pontuação comum.'
+      );
+      return;
+    }
+    if (!origem.includes(' - ') || !destino.includes(' - ')) {
+      setErro('Escolha origem e destino usando UF e município.');
+      return;
+    }
     if (!dataIda || !dataVolta) {
       setErro('Informe as datas de ida e volta.');
       return;
     }
+    if (dataIda < hoje) {
+      setErro('A data de ida não pode ser anterior a hoje.');
+      return;
+    }
+    if (dataIda > maxDataIda) {
+      setErro('A data de ida pode ser no máximo 2 anos à frente.');
+      return;
+    }
     if (dataVolta < dataIda) {
       setErro('A data de volta precisa ser igual ou posterior à data de ida.');
+      return;
+    }
+    if (diasEntre(dataIda, dataVolta) > 90) {
+      setErro('A data de volta pode ser no máximo 90 dias após a ida.');
+      return;
+    }
+    if (dataCorte) {
+      if (dataCorte < hoje) {
+        setErro('A data de corte não pode ser anterior a hoje.');
+        return;
+      }
+      if (dataCorte > dataIda || dataCorte > maxDataIda) {
+        setErro('A data de corte deve ser até a ida e no máximo 2 anos à frente.');
+        return;
+      }
+    }
+    if (dataCorte && dataCorte > '2100-12-31') {
+      setErro('A data de corte não pode ser depois de 2100.');
       return;
     }
     if (!Number.isFinite(precoNum) || precoNum <= 0) {
@@ -113,7 +193,14 @@ export default function NovaExcursao() {
           vagas_totais: vagasNum,
           vagas_disponiveis: vagasNum,
           visibilidade,
-          status,
+          status:
+            visibilidade === 'publica'
+              ? status === 'rascunho'
+                ? 'rascunho'
+                : 'em_analise'
+              : status === 'rascunho'
+              ? 'rascunho'
+              : 'publicada',
           imagem_url: imagemUrl.trim() || null,
           descricao: descricao.trim() || null,
           data_corte: dataCorte || null,
@@ -184,58 +271,45 @@ export default function NovaExcursao() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <SeletorCidade
+                label="Origem"
+                value={origem}
+                onChange={setOrigem}
+                required
+              />
+              <SeletorCidade
+                label="Destino"
+                value={destino}
+                onChange={setDestino}
+                required
+              />
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-bold text-[#324855] uppercase tracking-wider mb-1.5">
-                  Origem *
+                  Data de corte (opcional)
                 </label>
                 <input
-                  type="text"
-                  required
-                  value={origem}
-                  onChange={(e) => setOrigem(e.target.value)}
-                  placeholder="Ex: Belo Horizonte - MG"
+                  type="date"
+                  min={hoje}
+                  max={dataIda && dataIda < maxDataIda ? dataIda : maxDataIda}
+                  value={dataCorte}
+                  onChange={(e) => setDataCorte(e.target.value)}
                   className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#E35336]"
                 />
               </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold text-[#324855] uppercase tracking-wider mb-1.5">
-                    Data de corte (opcional)
-                  </label>
-                  <input
-                    type="date"
-                    value={dataCorte}
-                    onChange={(e) => setDataCorte(e.target.value)}
-                    className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#E35336]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-[#324855] uppercase tracking-wider mb-1.5">
-                    Valor do sinal (R$) (opcional)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={valorSinal}
-                    onChange={(e) => setValorSinal(e.target.value)}
-                    placeholder="Ex: 50.00"
-                    className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#E35336]"
-                  />
-                </div>
-              </div>
-
               <div>
                 <label className="block text-xs font-bold text-[#324855] uppercase tracking-wider mb-1.5">
-                  Destino *
+                  Valor do sinal (R$) (opcional)
                 </label>
                 <input
-                  type="text"
-                  required
-                  value={destino}
-                  onChange={(e) => setDestino(e.target.value)}
-                  placeholder="Ex: Arraial do Cabo - RJ"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={valorSinal}
+                  onChange={(e) => setValorSinal(e.target.value)}
+                  placeholder="Ex: 50.00"
                   className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#E35336]"
                 />
               </div>
@@ -249,6 +323,8 @@ export default function NovaExcursao() {
                 <input
                   type="date"
                   required
+                  min={hoje}
+                  max={maxDataIda}
                   value={dataIda}
                   onChange={(e) => setDataIda(e.target.value)}
                   className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#E35336]"
@@ -263,6 +339,7 @@ export default function NovaExcursao() {
                   type="date"
                   required
                   min={dataIda || undefined}
+                  max={maxDataVolta || undefined}
                   value={dataVolta}
                   onChange={(e) => setDataVolta(e.target.value)}
                   className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#E35336]"
@@ -312,31 +389,41 @@ export default function NovaExcursao() {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
-                  onClick={() => setVisibilidade('publica')}
+                  onClick={() => {
+                    setVisibilidade('publica');
+                    setStatus('em_analise');
+                  }}
                   className={`text-left p-4 rounded-xl border-2 transition cursor-pointer ${
                     visibilidade === 'publica'
                       ? 'border-[#E35336] bg-[#FFD0C7]/20'
                       : 'border-gray-200 hover:border-gray-300'
                   }`}
                 >
-                  <p className="font-bold text-sm text-[#324855]">Pública na vitrine</p>
+                  <p className="font-bold text-sm text-[#324855]">
+                    Vitrine pública (Verificada)
+                  </p>
                   <p className="text-xs text-gray-500 mt-1">
-                    Aparece na busca da Vacare para novos viajantes descobrirem sua viagem.
+                    Vai para análise da equipe Vacare antes de aparecer na vitrine.
                   </p>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => setVisibilidade('link')}
+                  onClick={() => {
+                    setVisibilidade('link');
+                    setStatus('publicada');
+                  }}
                   className={`text-left p-4 rounded-xl border-2 transition cursor-pointer ${
                     visibilidade === 'link'
                       ? 'border-[#E35336] bg-[#FFD0C7]/20'
                       : 'border-gray-200 hover:border-gray-300'
                   }`}
                 >
-                  <p className="font-bold text-sm text-[#324855]">Só por link</p>
+                  <p className="font-bold text-sm text-[#324855]">
+                    Só por link (Privada)
+                  </p>
                   <p className="text-xs text-gray-500 mt-1">
-                    Não aparece na vitrine pública. Ideal para usar a Vacare com seu público do WhatsApp/Instagram.
+                    Publicada na hora com link imediato, sem verificação da Vacare.
                   </p>
                 </button>
               </div>
@@ -350,14 +437,18 @@ export default function NovaExcursao() {
               <div className="flex flex-wrap gap-3">
                 <button
                   type="button"
-                  onClick={() => setStatus('publicada')}
+                  onClick={() =>
+                    setStatus(visibilidade === 'publica' ? 'em_analise' : 'publicada')
+                  }
                   className={`px-4 py-2.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
                     status === 'publicada'
                       ? 'bg-[#324855] text-white border-[#324855]'
                       : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'
                   }`}
                 >
-                  Publicar agora
+                  {visibilidade === 'publica'
+                    ? 'Enviar para análise'
+                    : 'Publicar agora (Só por link)'}
                 </button>
                 <button
                   type="button"
@@ -415,7 +506,9 @@ export default function NovaExcursao() {
                   ? 'Salvando...'
                   : status === 'rascunho'
                   ? 'Salvar rascunho'
-                  : 'Publicar excursão'}
+                  : visibilidade === 'publica'
+                  ? 'Enviar para análise'
+                  : 'Publicar agora (Só por link)'}
               </button>
             </div>
           </form>
