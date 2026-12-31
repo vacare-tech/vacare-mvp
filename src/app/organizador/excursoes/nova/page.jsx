@@ -61,6 +61,7 @@ export default function NovaExcursao() {
   const [preco, setPreco] = useState('');
   const [vagasTotais, setVagasTotais] = useState('40');
   const [visibilidade, setVisibilidade] = useState('publica');
+  const [aprovacao, setAprovacao] = useState('automatica');
   const [status, setStatus] = useState('em_analise');
   const [imagemUrl, setImagemUrl] = useState('');
   const [descricao, setDescricao] = useState('');
@@ -193,6 +194,7 @@ export default function NovaExcursao() {
           vagas_totais: vagasNum,
           vagas_disponiveis: vagasNum,
           visibilidade,
+          aprovacao_passageiros: aprovacao,
           status:
             visibilidade === 'publica'
               ? status === 'rascunho'
@@ -424,6 +426,47 @@ export default function NovaExcursao() {
                   </p>
                   <p className="text-xs text-gray-500 mt-1">
                     Publicada na hora com link imediato, sem verificação da Vacare.
+                  </p>
+                </button>
+              </div>
+            </div>
+
+            {/* Automática ocupa a vaga na hora; manual espera o organizador aceitar. */}
+            <div>
+              <label className="block text-xs font-bold text-[#324855] uppercase tracking-wider mb-2">
+                Aprovação de passageiros
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setAprovacao('automatica')}
+                  className={`text-left p-4 rounded-xl border-2 transition cursor-pointer ${
+                    aprovacao === 'automatica'
+                      ? 'border-[#E35336] bg-[#FFD0C7]/20'
+                      : 'border-gray-200 hover:border-gray-300'
+                  }`}
+                >
+                  <p className="font-bold text-sm text-[#324855]">
+                    Automática (vaga garantida na hora)
+                  </p>
+                  <p className="text-xs text-gray-500 mt-1">
+                    O passageiro entra aprovado e ocupa a vaga imediatamente.
+                  </p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAprovacao('manual')}
+                  className={`text-left p-4 rounded-xl border-2 transition cursor-pointer ${
+                    aprovacao === 'manual'
+                      ? 'border-[#E35336] bg-[#FFD0C7]/20'
+                      : 'border-gray-200 hover:border-gray-300'
+                  }`}
+                >
+                  <p className="font-bold text-sm text-[#324855]">
+                    Manual (estilo BlaBlaCar)
+                  </p>
+                  <p className="text-xs text-gray-500 mt-1">
+                    Ideal para viagens privadas ou curadas: se o link vazar, só entra quem você aceitar.
                   </p>
                 </button>
               </div>

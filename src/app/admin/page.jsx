@@ -196,6 +196,8 @@ export default function AdminPage() {
         ),
       );
     }
+    setAcaoEmCurso(null);
+  }
 
     async function aprovarExcursao(id) {
       setAcaoEmCurso(`${id}-aprovar`);
@@ -287,8 +289,28 @@ export default function AdminPage() {
       }
       setAcaoEmCurso(null);
     }
-    setAcaoEmCurso(null);
-  }
+
+    async function reativarExcursao(id) {
+      setAcaoEmCurso(`${id}-reativar`);
+      setErro('');
+      const { error } = await supabase
+        .from('excursoes')
+        .update({ status: 'publicada', verificada: false })
+        .eq('id', id);
+      if (error) {
+        console.error('Erro ao reativar excursão:', error);
+        setErro(error.message);
+      } else {
+        setExcursoes((lista) =>
+          lista.map((item) =>
+            item.id === id
+              ? { ...item, status: 'publicada', verificada: false }
+              : item
+          )
+        );
+      }
+      setAcaoEmCurso(null);
+    }
 
   if (loading) {
     return (
@@ -581,23 +603,43 @@ export default function AdminPage() {
                         </button>
                       </div>
                     )}
+                    {/* Viagens só por link nunca recebem verificação da Vacare. */}
+                    {item.visibilidade !== 'link' && (
+                      <button
+                        disabled={acaoEmCurso !== null}
+                        onClick={() => alternarVerificacao(item.id, item.verificada)}
+                        className={`px-4 py-2 rounded-lg text-xs font-bold transition disabled:opacity-40 ${
+                          item.verificada
+                            ? 'bg-gray-200 text-gray-700 hover:bg-gray-300'
+                            : 'bg-[#E35336] text-white hover:bg-[#c84126]'
+                        }`}
+                      >
+                        {item.verificada ? 'Remover verificação' : 'Marcar como verificada'}
+                      </button>
+                    )}
+                    <Link
+                      href={`/excursoes/${item.id}`}
+                      target="_blank"
+                      className="px-4 py-2 rounded-lg border border-gray-300 text-gray-700 text-xs font-bold text-center"
+                    >
+                      Ver página
+                    </Link>
+                    <Link
+                      href={`/organizador/excursoes/${item.id}`}
+                      className="px-4 py-2 rounded-lg bg-[#324855] text-white text-xs font-bold text-center"
+                    >
+                      Editar / Gerenciar
+                    </Link>
                     <button
                       disabled={acaoEmCurso !== null}
-                      onClick={() => alternarVerificacao(item.id, item.verificada)}
-                      className={`px-4 py-2 rounded-lg text-xs font-bold transition disabled:opacity-40 ${
-                        item.verificada
-                          ? 'bg-gray-200 text-gray-700 hover:bg-gray-300'
-                          : 'bg-[#E35336] text-white hover:bg-[#c84126]'
-                      }`}
-                    >
-                      {item.verificada ? 'Remover verificação' : 'Marcar como verificada'}
-                    </button>
-                    <button
-                      disabled={acaoEmCurso !== null || item.status === 'encerrada'}
-                      onClick={() => encerrarExcursao(item.id)}
+                      onClick={() =>
+                        item.status === 'encerrada'
+                          ? reativarExcursao(item.id)
+                          : encerrarExcursao(item.id)
+                      }
                       className="px-4 py-2 rounded-lg border border-gray-300 text-gray-700 text-xs font-bold disabled:opacity-40"
                     >
-                      Encerrar
+                      {item.status === 'encerrada' ? 'Reativar' : 'Encerrar'}
                     </button>
                   </div>
                 </div>

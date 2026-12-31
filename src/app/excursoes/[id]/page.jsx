@@ -83,7 +83,6 @@ export default function PublicaExcursaoDetalhes() {
       .select('*')
       .eq('excursao_id', excursaoId)
       .eq('user_id', userId)
-      .neq('status_pagamento', 'cancelado')
       .order('created_at', { ascending: true });
     if (error) throw error;
     setReservasAtivas(data || []);
@@ -442,7 +441,20 @@ export default function PublicaExcursaoDetalhes() {
   const maxQuantidade = Math.min(10, Math.max(1, vagasLivres));
   const estaCancelada = excursao.decisao_corte === 'cancelada';
   const estaConfirmada = excursao.decisao_corte === 'confirmada';
-  const temReservaAtiva = reservasAtivas.length > 0;
+  // Separa pendentes, aprovadas e recusadas para mostrar ações diferentes.
+  const reservasNaoCanceladas = reservasAtivas.filter(
+    (p) => p.status_pagamento !== 'cancelado'
+  );
+  const reservasPendentes = reservasNaoCanceladas.filter(
+    (p) => p.status_aprovacao === 'pendente'
+  );
+  const reservasAprovadas = reservasNaoCanceladas.filter(
+    (p) => p.status_aprovacao === 'aprovado'
+  );
+  const reservasRecusadas = reservasAtivas.filter(
+    (p) => p.status_aprovacao === 'recusado'
+  );
+  const temReservaAtiva = reservasNaoCanceladas.length > 0;
   const podeReservarMais =
     !estaCancelada &&
     !estaConfirmada &&
@@ -490,7 +502,7 @@ export default function PublicaExcursaoDetalhes() {
                 )}
                 <span className="bg-[#FFD0C7]/40 text-[#E35336] text-xs font-bold px-3 py-1 rounded-full">
                   {temReservaAtiva
-                    ? `${reservasAtivas.length} reserva(s) ativa(s)`
+                    ? `${reservasNaoCanceladas.length} reserva(s) ativa(s)`
                     : vagasLivres > 0
                     ? `${vagasLivres} vagas livres`
                     : 'Esgotada'}
@@ -531,7 +543,7 @@ export default function PublicaExcursaoDetalhes() {
                     Sua reserva nesta excursão
                   </h2>
                   <div className="space-y-3 mt-3">
-                    {reservasAtivas.map((p) => (
+                    {reservasAprovadas.map((p) => (
                       <div key={p.id} className="bg-white rounded-xl p-3 border border-emerald-100">
                         <p className="text-sm font-bold">{p.nome_completo}</p>
                         <p className="text-xs text-gray-500">
@@ -551,17 +563,43 @@ export default function PublicaExcursaoDetalhes() {
                       </div>
                     ))}
                   </div>
-                  <p className="text-xs text-gray-600 mt-3">
-                    Corte: {formatarData(excursao.data_corte)}. O sinal pode não ser
-                    reembolsável após o corte.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={handleContatoOrganizador}
-                    className="w-full bg-[#25D366] text-white text-xs font-bold py-2.5 rounded-xl mt-3"
-                  >
-                    Falar com o organizador
-                  </button>
+                  {reservasPendentes.map((p) => (
+                    <div key={p.id} className="bg-amber-50 rounded-xl p-3 border border-amber-200">
+                      <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-amber-200 text-amber-900">
+                        Aguardando aprovação do organizador
+                      </span>
+                      <p className="text-sm font-bold mt-2">{p.nome_completo}</p>
+                      <button
+                        type="button"
+                        onClick={() => handleCancelarReserva(p.id)}
+                        className="text-xs font-bold text-red-600 mt-2"
+                      >
+                        Cancelar solicitação
+                      </button>
+                    </div>
+                  ))}
+                  {reservasRecusadas.map((p) => (
+                    <div key={p.id} className="bg-gray-50 rounded-xl p-3 border border-gray-200">
+                      <p className="text-xs font-bold text-gray-600">
+                        Solicitação recusada: {p.nome_completo}
+                      </p>
+                    </div>
+                  ))}
+                  {excursao.data_corte && (
+                    <p className="text-xs text-gray-600 mt-3">
+                      Corte: {formatarData(excursao.data_corte)}. O sinal pode não ser
+                      reembolsável após o corte.
+                    </p>
+                  )}
+                  {reservasAprovadas.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleContatoOrganizador}
+                      className="w-full bg-[#25D366] text-white text-xs font-bold py-2.5 rounded-xl mt-3"
+                    >
+                      Falar com o organizador
+                    </button>
+                  )}
                 </section>
               )}
 
@@ -577,7 +615,16 @@ export default function PublicaExcursaoDetalhes() {
 
               {podeReservarMais && (!temReservaAtiva || mostrarFormulario) && (
                 <form onSubmit={handleReservar} className="mt-5 space-y-4">
-                  <h2 className="text-sm font-extrabold">Reservar vagas</h2>
+                  <h2 className="text-sm font-extrabold">
+                    {excursao.aprovacao_passageiros === 'manual'
+                      ? 'Solicitar vagas'
+                      : 'Reservar vagas'}
+                  </h2>
+                  {excursao.aprovacao_passageiros === 'manual' && (
+                    <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900">
+                      Esta excursão usa aprovação manual: sua vaga só é confirmada depois que o organizador aceitar.
+                    </div>
+                  )}
                   <div>
                     <label className="text-xs font-bold">Quantidade de vagas</label>
                     <select
@@ -696,7 +743,11 @@ export default function PublicaExcursaoDetalhes() {
                     disabled={reservando}
                     className="w-full bg-[#E35336] disabled:opacity-50 text-white font-bold text-sm py-3 rounded-xl"
                   >
-                    {reservando ? 'Reservando...' : 'Reservar vagas'}
+                    {reservando
+                      ? 'Enviando...'
+                      : excursao.aprovacao_passageiros === 'manual'
+                      ? 'Solicitar vaga(s)'
+                      : 'Reservar vagas'}
                   </button>
                 </form>
               )}
@@ -772,7 +823,9 @@ export default function PublicaExcursaoDetalhes() {
               {sucessoReserva && (
                 <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 mt-5">
                   <p className="text-sm font-extrabold text-emerald-800">
-                    Reserva realizada com sucesso!
+                    {excursao.aprovacao_passageiros === 'manual'
+                      ? 'Solicitação enviada! Aguarde a aprovação do organizador.'
+                      : 'Reserva realizada com sucesso!'}
                   </p>
                   <Link href="/minha-conta/viagens" className="text-xs font-bold text-[#324855]">
                     Ver minhas viagens

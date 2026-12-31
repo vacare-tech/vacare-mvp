@@ -101,6 +101,7 @@ export default function CockpitExcursao() {
   const excursaoId = Array.isArray(params?.id) ? params.id[0] : params?.id;
 
   const [loading, setLoading] = useState(true);
+  const [modoAdmin, setModoAdmin] = useState(false);
   const [erroGeral, setErroGeral] = useState('');
   const [naoEncontrada, setNaoEncontrada] = useState(false);
 
@@ -152,6 +153,7 @@ export default function CockpitExcursao() {
   const [editDescricao, setEditDescricao] = useState('');
   const [editDataCorte, setEditDataCorte] = useState('');
   const [editValorSinal, setEditValorSinal] = useState('');
+  const [editAprovacao, setEditAprovacao] = useState('automatica');
   const [salvandoEdicao, setSalvandoEdicao] = useState(false);
   const [erroEdicao, setErroEdicao] = useState('');
   const [sucessoEdicao, setSucessoEdicao] = useState('');
@@ -178,6 +180,7 @@ export default function CockpitExcursao() {
         ? String(exc.valor_sinal)
         : ''
     );
+    setEditAprovacao(exc.aprovacao_passageiros || 'automatica');
   }
 
   useEffect(() => {
@@ -200,17 +203,23 @@ export default function CockpitExcursao() {
           .eq('user_id', session.user.id)
           .maybeSingle();
 
-        if (orgError || !orgData || orgData.status !== 'aprovado') {
+        // Admin usa o mesmo RPC do painel Admin para abrir qualquer excursão.
+        const { data: isAdmin, error: adminError } = await supabase.rpc('is_admin');
+        if (adminError) throw adminError;
+
+        if (!isAdmin && (orgError || !orgData || orgData.status !== 'aprovado')) {
           router.push('/organizador/painel');
           return;
         }
 
-        const { data: excData, error: excError } = await supabase
+        let consultaExcursao = supabase
           .from('excursoes')
           .select('*')
-          .eq('id', excursaoId)
-          .eq('organizador_id', orgData.id)
-          .maybeSingle();
+          .eq('id', excursaoId);
+        if (!isAdmin) {
+          consultaExcursao = consultaExcursao.eq('organizador_id', orgData.id);
+        }
+        const { data: excData, error: excError } = await consultaExcursao.maybeSingle();
 
         if (excError) throw excError;
 
@@ -220,6 +229,7 @@ export default function CockpitExcursao() {
         }
 
         setExcursao(excData);
+        setModoAdmin(Boolean(isAdmin && (!orgData || excData.organizador_id !== orgData.id)));
         setPrecoSimuladoStr(String(excData.preco ?? 0));
         preencherFormularioEdicao(excData);
 
@@ -390,7 +400,11 @@ export default function CockpitExcursao() {
       return;
     }
 
-    const ativosCount = passageiros.filter((p) => p.status_pagamento !== 'cancelado').length;
+    const ativosCount = passageiros.filter(
+      (p) =>
+        p.status_pagamento !== 'cancelado' &&
+        p.status_aprovacao === 'aprovado'
+    ).length;
 
     setSalvandoEdicao(true);
     try {
@@ -411,6 +425,7 @@ export default function CockpitExcursao() {
           descricao: editDescricao.trim() || null,
           data_corte: editDataCorte || null,
           valor_sinal: valorSinalNum,
+          aprovacao_passageiros: editAprovacao,
         })
         .eq('id', excursao.id)
         .select('*')
@@ -521,7 +536,17 @@ export default function CockpitExcursao() {
   }
 
   // Cálculos em tempo real
-  const ativos = passageiros.filter((p) => p.status_pagamento !== 'cancelado');
+  // Só passageiro aprovado e não cancelado ocupa vaga ou entra no Magic Number.
+  const ativos = passageiros.filter(
+    (p) =>
+      p.status_pagamento !== 'cancelado' &&
+      p.status_aprovacao === 'aprovado'
+  );
+  const solicitacoesPendentes = passageiros.filter(
+    (p) =>
+      p.status_pagamento !== 'cancelado' &&
+      p.status_aprovacao === 'pendente'
+  );
   const pagantesConfirmados = ativos.filter(
     (p) =>
       p.status_pagamento === 'sinal' ||
@@ -591,11 +616,17 @@ export default function CockpitExcursao() {
 
       <main className="max-w-6xl mx-auto px-4 py-10">
         <Link
-          href="/organizador/painel"
+          href={modoAdmin ? '/admin' : '/organizador/painel'}
           className="inline-flex items-center gap-1.5 text-xs font-bold text-gray-500 hover:text-[#E35336] transition mb-5"
         >
-          ← Voltar para o painel
+          ← {modoAdmin ? 'Voltar para o painel Admin' : 'Voltar para o painel'}
         </Link>
+
+        {modoAdmin && (
+          <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 mb-5 text-xs font-bold text-amber-900">
+            Modo Admin Vacare — você está gerenciando uma excursão de outro organizador
+          </div>
+        )}
 
         {erroGeral && (
           <div className="mb-6 bg-red-50 border border-red-200 text-red-700 text-sm font-medium rounded-xl p-4">
@@ -619,8 +650,13 @@ export default function CockpitExcursao() {
                   {excursao.visibilidade === 'link' ? 'Só por link' : 'Pública'}
                 </span>
                 <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#FFD0C7]/50 text-[#E35336]">
-                  {ativos.length} reservas • {pagantesConfirmados} pagantes confirmados
+                  {ativos.length} reservas aprovadas • {pagantesConfirmados} pagantes confirmados
                 </span>
+                {solicitacoesPendentes.length > 0 && (
+                  <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">
+                    {solicitacoesPendentes.length} solicitação(ões) pendente(s)
+                  </span>
+                )}
               </div>
 
               <h1 className="text-2xl md:text-3xl font-extrabold text-[#324855]">
@@ -1327,6 +1363,47 @@ export default function CockpitExcursao() {
                       da equipe Vacare e ficará com status "Em análise".
                     </div>
                   )}
+              </div>
+
+              {/* Aprovação de passageiros */}
+              <div>
+                <label className="block text-xs font-bold text-[#324855] uppercase tracking-wider mb-2">
+                  Aprovação de passageiros
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setEditAprovacao('automatica')}
+                    className={`text-left p-4 rounded-xl border-2 transition cursor-pointer ${
+                      editAprovacao === 'automatica'
+                        ? 'border-[#E35336] bg-[#FFD0C7]/20'
+                        : 'border-gray-200 hover:border-gray-300'
+                    }`}
+                  >
+                    <p className="font-bold text-sm text-[#324855]">
+                      Automática (vaga garantida na hora)
+                    </p>
+                    <p className="text-xs text-gray-500 mt-1">
+                      A reserva entra como aprovada e ocupa a vaga imediatamente.
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditAprovacao('manual')}
+                    className={`text-left p-4 rounded-xl border-2 transition cursor-pointer ${
+                      editAprovacao === 'manual'
+                        ? 'border-[#E35336] bg-[#FFD0C7]/20'
+                        : 'border-gray-200 hover:border-gray-300'
+                    }`}
+                  >
+                    <p className="font-bold text-sm text-[#324855]">
+                      Manual (você aprova cada passageiro)
+                    </p>
+                    <p className="text-xs text-gray-500 mt-1">
+                      A solicitação fica pendente até você aceitar ou recusar.
+                    </p>
+                  </button>
+                </div>
               </div>
 
               {/* Status */}

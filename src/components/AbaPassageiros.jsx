@@ -66,6 +66,11 @@ function montarLinkWhatsApp(passageiro, excursao) {
   return `https://wa.me/${fone}?text=${encodeURIComponent(mensagem)}`;
 }
 
+function montarLinkContato(passageiro) {
+  const fone = normalizarWhatsApp(passageiro.whatsapp);
+  return fone ? `https://wa.me/${fone}` : null;
+}
+
 function escaparCsv(valor) {
   const texto = String(valor ?? '').replace(/"/g, '""');
   return `"${texto}"`;
@@ -116,9 +121,20 @@ export default function AbaPassageiros({
   const [pagandoId, setPagandoId] = useState(null);
   const [valorParcela, setValorParcela] = useState('');
   const [processandoId, setProcessandoId] = useState(null);
+  const [decidindoId, setDecidindoId] = useState(null);
 
   const vagasTotais = Number(excursao.vagas_totais || excursao.vagas_disponiveis || 40);
-  const ativos = passageiros.filter((p) => p.status_pagamento !== 'cancelado');
+  // A lista principal considera apenas aprovados; pendentes ficam no bloco de solicitação.
+  const ativos = passageiros.filter(
+    (p) =>
+      p.status_pagamento !== 'cancelado' &&
+      p.status_aprovacao === 'aprovado'
+  );
+  const solicitacoesPendentes = passageiros.filter(
+    (p) =>
+      p.status_pagamento !== 'cancelado' &&
+      p.status_aprovacao === 'pendente'
+  );
   const quitados = ativos.filter((p) => p.status_pagamento === 'quitado').length;
   const totalRecebido = ativos.reduce((acc, p) => acc + Number(p.valor_pago || 0), 0);
   const totalAReceber = ativos.reduce(
@@ -149,7 +165,9 @@ export default function AbaPassageiros({
 
   async function sincronizarVagas(listaAtualizada) {
     const ativosCount = listaAtualizada.filter(
-      (p) => p.status_pagamento !== 'cancelado'
+      (p) =>
+        p.status_pagamento !== 'cancelado' &&
+        p.status_aprovacao === 'aprovado'
     ).length;
     const novasVagasDisp = Math.max(0, vagasTotais - ativosCount);
 
@@ -420,6 +438,43 @@ export default function AbaPassageiros({
     }
   }
 
+    async function handleDecidir(passageiro, decisao) {
+      setErro('');
+      setDecidindoId(passageiro.id);
+      try {
+        const { data, error } = await supabase.rpc(
+          'decidir_aprovacao_passageiro',
+          { p_passageiro_id: passageiro.id, p_decisao: decisao }
+        );
+        if (error) throw error;
+        if (!data?.ok) {
+          setErro(
+            data?.motivo === 'lotada'
+              ? 'A viagem está lotada. Não é possível aceitar esta solicitação.'
+              : 'Não foi possível decidir esta solicitação.'
+          );
+          return;
+        }
+        const status_aprovacao = decisao === 'aprovar' ? 'aprovado' : 'recusado';
+        const status_pagamento =
+          decisao === 'aprovar' ? passageiro.status_pagamento : 'cancelado';
+        const novaLista = passageiros.map((p) =>
+          p.id === passageiro.id
+            ? { ...p, status_aprovacao, status_pagamento }
+            : p
+        );
+        setPassageiros(novaLista);
+        if (data.vagas_disponiveis !== undefined && onVagasAtualizadas) {
+          onVagasAtualizadas(data.vagas_disponiveis);
+        }
+      } catch (err) {
+        console.error('Erro ao decidir solicitação:', err);
+        setErro('Não foi possível decidir esta solicitação.');
+      } finally {
+        setDecidindoId(null);
+      }
+  }
+
   function handleExportarCsv() {
     if (ativos.length === 0) return;
 
@@ -431,13 +486,21 @@ export default function AbaPassageiros({
       'Contato Emergência (Nome)',
       'Telefone Emergência',
       'Status Pagamento',
+      'Status Aprovação',
       'Valor Total (R$)',
       'Valor Pago (R$)',
       'Saldo Pendente (R$)',
       'Observacoes',
     ];
 
-    const linhas = ativos.map((p) => {
+    const linhas = passageiros
+      .filter(
+        (p) =>
+          p.status_aprovacao === 'aprovado' ||
+          p.status_aprovacao === 'recusado' ||
+          p.status_pagamento === 'cancelado'
+      )
+      .map((p) => {
       const saldo = Math.max(0, Number(p.valor_total || 0) - Number(p.valor_pago || 0));
       return [
         p.nome_completo || '',
@@ -447,6 +510,7 @@ export default function AbaPassageiros({
         p.contato_emergencia_nome || '',
         p.contato_emergencia_telefone || '',
         LABEL_PAGAMENTO[p.status_pagamento] || p.status_pagamento,
+        p.status_aprovacao || 'aprovado',
         Number(p.valor_total || 0).toFixed(2).replace('.', ','),
         Number(p.valor_pago || 0).toFixed(2).replace('.', ','),
         saldo.toFixed(2).replace('.', ','),
@@ -477,7 +541,10 @@ export default function AbaPassageiros({
   }
 
   const passageirosFiltrados = passageiros.filter((p) => {
-    const matchStatus = filtroStatus === 'todos' ? true : p.status_pagamento === filtroStatus;
+    const matchStatus =
+      filtroStatus === 'todos'
+        ? p.status_aprovacao !== 'pendente'
+        : p.status_pagamento === filtroStatus && p.status_aprovacao !== 'pendente';
     const termo = busca.trim().toLowerCase();
     const matchBusca = termo
       ? (p.nome_completo || '').toLowerCase().includes(termo) ||
@@ -515,6 +582,60 @@ export default function AbaPassageiros({
 
   return (
     <div className="space-y-6">
+      {/* O organizador decide aqui antes de liberar a vaga. */}
+      {solicitacoesPendentes.length > 0 && (
+        <section className="bg-amber-50 border border-amber-200 rounded-2xl p-5">
+          <h2 className="text-lg font-extrabold text-amber-900">
+            Solicitações aguardando sua aprovação ({solicitacoesPendentes.length})
+          </h2>
+          <div className="space-y-3 mt-4">
+            {solicitacoesPendentes.map((p) => {
+              const linkContato = montarLinkContato(p);
+              return (
+                <div key={p.id} className="bg-white border border-amber-200 rounded-xl p-4">
+                  <p className="font-extrabold text-[#324855]">{p.nome_completo}</p>
+                  <p className="text-xs text-gray-600 mt-1">
+                    Documento: {p.documento || '-'} • WhatsApp: {p.whatsapp || '-'}
+                  </p>
+                  <p className="text-xs text-gray-600">
+                    Embarque: {p.ponto_embarque || '-'} • Emergência:{' '}
+                    {p.contato_emergencia_nome || '-'} ({p.contato_emergencia_telefone || '-'})
+                  </p>
+                  <div className="flex flex-wrap gap-2 mt-3">
+                    {linkContato && (
+                      <a
+                        href={linkContato}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="bg-[#25D366] text-white text-[11px] font-bold px-3 py-2 rounded-lg"
+                      >
+                        Chamar no WhatsApp
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      disabled={decidindoId === p.id}
+                      onClick={() => handleDecidir(p, 'aprovar')}
+                      className="bg-emerald-600 text-white text-[11px] font-bold px-3 py-2 rounded-lg disabled:opacity-50"
+                    >
+                      Aceitar passageiro
+                    </button>
+                    <button
+                      type="button"
+                      disabled={decidindoId === p.id}
+                      onClick={() => handleDecidir(p, 'recusar')}
+                      className="border border-red-200 text-red-700 text-[11px] font-bold px-3 py-2 rounded-lg disabled:opacity-50"
+                    >
+                      Recusar
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* 4 Mini KPIs de Passageiros */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
@@ -892,6 +1013,11 @@ export default function AbaPassageiros({
                         >
                           {LABEL_PAGAMENTO[p.status_pagamento] || p.status_pagamento}
                         </span>
+                        {p.status_aprovacao === 'recusado' && (
+                          <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border bg-red-50 text-red-700 border-red-200">
+                            Solicitação recusada
+                          </span>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">

@@ -170,6 +170,8 @@ export default function MinhasViagens() {
   function CardReserva({ reserva }) {
     const exc = reserva.excursao;
     const canceladaReserva = reserva.status_pagamento === 'cancelado';
+    const pendenteAprovacao = reserva.status_aprovacao === 'pendente';
+    const recusada = reserva.status_aprovacao === 'recusado';
     const viagemCancelada = exc?.decisao_corte === 'cancelada';
     const confirmada = exc?.decisao_corte === 'confirmada';
     const passouCorte = exc?.data_corte && exc.data_corte < hojeIso();
@@ -180,6 +182,22 @@ export default function MinhasViagens() {
           <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full border ${BADGE_PAGAMENTO[reserva.status_pagamento]}`}>
             {LABEL_PAGAMENTO[reserva.status_pagamento]}
           </span>
+          {/* O badge mostra em que etapa a solicitação está. */}
+          {pendenteAprovacao && (
+            <span className="text-[10px] font-bold px-2.5 py-1 rounded-full border bg-amber-100 text-amber-800 border-amber-200">
+              Aguardando aprovação
+            </span>
+          )}
+          {reserva.status_aprovacao === 'aprovado' && (
+            <span className="text-[10px] font-bold px-2.5 py-1 rounded-full border bg-emerald-100 text-emerald-700 border-emerald-200">
+              Aprovada
+            </span>
+          )}
+          {recusada && (
+            <span className="text-[10px] font-bold px-2.5 py-1 rounded-full border bg-red-100 text-red-700 border-red-200">
+              Recusada
+            </span>
+          )}
         </div>
         <p className="text-xs text-gray-500 mt-2">
           {exc?.origem} → <strong>{exc?.destino}</strong> • {formatarData(exc?.data_ida)}
@@ -211,13 +229,15 @@ export default function MinhasViagens() {
           >
             Detalhes da viagem
           </Link>
-          <button
-            type="button"
-            onClick={() => handleContato(reserva)}
-            className="bg-[#25D366] text-white text-xs font-bold px-4 py-2 rounded-lg"
-          >
-            Falar com organizador
-          </button>
+          {!pendenteAprovacao && !recusada && (
+            <button
+              type="button"
+              onClick={() => handleContato(reserva)}
+              className="bg-[#25D366] text-white text-xs font-bold px-4 py-2 rounded-lg"
+            >
+              Falar com organizador
+            </button>
+          )}
           {!canceladaReserva && !viagemCancelada && (
             <button
               type="button"
@@ -225,7 +245,11 @@ export default function MinhasViagens() {
               onClick={() => handleCancelar(reserva)}
               className="border border-red-200 text-red-700 text-xs font-bold px-4 py-2 rounded-lg disabled:opacity-50"
             >
-              {cancelandoId === reserva.id ? 'Cancelando...' : 'Cancelar reserva'}
+              {cancelandoId === reserva.id
+                ? 'Cancelando...'
+                : pendenteAprovacao
+                ? 'Cancelar solicitação'
+                : 'Cancelar reserva'}
             </button>
           )}
         </div>

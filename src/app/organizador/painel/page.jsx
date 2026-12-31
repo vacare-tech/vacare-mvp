@@ -83,7 +83,7 @@ export default function PainelOrganizador() {
               .in('excursao_id', ids),
             supabase
               .from('excursao_passageiros')
-              .select('id, excursao_id, valor_pago, status_pagamento')
+              .select('id, excursao_id, valor_pago, status_pagamento, status_aprovacao')
               .in('excursao_id', ids),
           ]);
 
@@ -218,7 +218,11 @@ export default function PainelOrganizador() {
   const excursoesPublicadas = excursoes.filter((e) => e.status === 'publicada').length;
   const todosPassageirosAtivos = Object.values(passageirosPorExcursao)
     .flat()
-    .filter((p) => p.status_pagamento !== 'cancelado');
+    .filter(
+      (p) =>
+        p.status_pagamento !== 'cancelado' &&
+        p.status_aprovacao === 'aprovado'
+    );
   const totalPassageirosAtivos = todosPassageirosAtivos.length;
   const receitaRecebida = todosPassageirosAtivos.reduce(
     (acc, p) => acc + Number(p.valor_pago || 0),
@@ -388,8 +392,16 @@ export default function PainelOrganizador() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
             {excursoesFiltradas.map((exc) => {
               const custos = custosPorExcursao[exc.id] || [];
+              // Só aprovados contam para ocupação e Magic Number do painel.
               const passageirosAtivos = (passageirosPorExcursao[exc.id] || []).filter(
-                (p) => p.status_pagamento !== 'cancelado'
+                (p) =>
+                  p.status_pagamento !== 'cancelado' &&
+                  p.status_aprovacao === 'aprovado'
+              );
+              const solicitacoesPendentes = (passageirosPorExcursao[exc.id] || []).filter(
+                (p) =>
+                  p.status_pagamento !== 'cancelado' &&
+                  p.status_aprovacao === 'pendente'
               );
               const ativos = passageirosAtivos.length;
               const pagantesConfirmados = passageirosAtivos.filter(
@@ -443,6 +455,11 @@ export default function PainelOrganizador() {
                         <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#F8F8F8] text-[#324855] border border-gray-200">
                           {exc.visibilidade === 'link' ? 'Só por link' : 'Pública'}
                         </span>
+                        {solicitacoesPendentes.length > 0 && (
+                          <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">
+                            {solicitacoesPendentes.length} solicitação(ões) pendente(s)
+                          </span>
+                        )}
                       </div>
                       <span className="text-lg font-extrabold text-[#E35336]">
                         {formatarMoeda(preco)}
