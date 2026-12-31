@@ -34,6 +34,37 @@ function formatarMoeda(valor) {
   });
 }
 
+function normalizarBusca(texto) {
+  return String(texto || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
+function hojeBrasilia() {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+}
+
+function labelStatusExcursao(item, hoje) {
+  if (item.status === 'em_analise') return 'Em análise';
+  if (item.status === 'ajustes_solicitados') return 'Ajustes solicitados';
+  if (item.status === 'rejeitada') return 'Rejeitada definitivamente';
+  if (item.status === 'encerrada') return 'Encerrada';
+  if (item.status === 'rascunho') return 'Rascunho';
+  if (item.status === 'publicada') {
+    if (item.data_volta && item.data_volta < hoje) return 'Realizada';
+    if (item.visibilidade === 'link') return 'Publicada (só por link)';
+    return 'Aprovada / Publicada';
+  }
+  return item.status || 'Sem status';
+}
+
 function badgeStatus(status) {
   const cores = {
     pendente: 'bg-amber-100 text-amber-700',
@@ -69,7 +100,12 @@ export default function AdminPage() {
   const [excursoes, setExcursoes] = useState([]);
   const [mensagens, setMensagens] = useState([]);
   const [filtroOrganizadores, setFiltroOrganizadores] = useState('todos');
+  const [buscaOrganizadores, setBuscaOrganizadores] = useState('');
   const [filtroExcursao, setFiltroExcursao] = useState('todas');
+  const [buscaExcursao, setBuscaExcursao] = useState('');
+  const [visibilidadeExcursao, setVisibilidadeExcursao] = useState('todas');
+  const [ordenacaoExcursao, setOrdenacaoExcursao] = useState('recentes');
+  const [paginaExcursao, setPaginaExcursao] = useState(1);
   const [rejeitandoId, setRejeitandoId] = useState(null);
   const [motivoRejeicao, setMotivoRejeicao] = useState('');
   const [modoFeedback, setModoFeedback] = useState('ajustes');
@@ -100,6 +136,8 @@ export default function AdminPage() {
             .from('organizadores')
             .select('*')
             .order('created_at', { ascending: false }),
+          // O PostgREST pode limitar a 1.000 linhas por padrão.
+          // Para mais de 1.000 excursões, evoluir para busca server-side/paginação.
           supabase
             .from('excursoes')
             .select('*')
@@ -140,29 +178,106 @@ export default function AdminPage() {
     (item) => item.status === 'em_analise' && item.visibilidade === 'publica'
   ).length;
 
-  const organizadoresFiltrados = useMemo(() => {
-    if (filtroOrganizadores === 'todos') return organizadores;
-    const status = {
-      pendentes: 'pendente',
-      aprovados: 'aprovado',
-      rejeitados: 'rejeitado',
-    }[filtroOrganizadores];
-    return organizadores.filter((item) => item.status === status);
-  }, [organizadores, filtroOrganizadores]);
+  const hoje = hojeBrasilia();
 
-  const excursoesOrdenadas = useMemo(() => {
-    const lista = [...excursoes].sort((a, b) => {
-      const aPendente = a.status === 'em_analise' && a.visibilidade === 'publica';
-      const bPendente = b.status === 'em_analise' && b.visibilidade === 'publica';
-      return Number(bPendente) - Number(aPendente);
-    });
-    if (filtroExcursao === 'pendentes') {
-      return lista.filter(
-        (item) => item.status === 'em_analise' && item.visibilidade === 'publica'
+  const organizadoresFiltrados = useMemo(() => {
+    const termo = normalizarBusca(buscaOrganizadores);
+    return organizadores.filter((item) => {
+      const matchStatus =
+        filtroOrganizadores === 'todos' ||
+        item.status === {
+          pendentes: 'pendente',
+          aprovados: 'aprovado',
+          rejeitados: 'rejeitado',
+        }[filtroOrganizadores];
+      const texto = normalizarBusca(
+        `${item.nome || ''} ${item.email || ''} ${item.cidade || ''} ${item.whatsapp || ''}`
       );
-    }
-    return lista;
-  }, [excursoes, filtroExcursao]);
+      return matchStatus && (!termo || texto.includes(termo));
+    });
+  }, [organizadores, filtroOrganizadores, buscaOrganizadores]);
+
+  const excursoesBase = useMemo(() => {
+    const termo = normalizarBusca(buscaExcursao);
+    return excursoes.filter((item) => {
+      const texto = normalizarBusca(
+        `${item.titulo || ''} ${item.organizador_nome || ''} ${item.origem || ''} ${item.destino || ''}`
+      );
+      const matchBusca = !termo || texto.includes(termo);
+      const matchVisibilidade =
+        visibilidadeExcursao === 'todas' ||
+        item.visibilidade === visibilidadeExcursao;
+      return matchBusca && matchVisibilidade;
+    });
+  }, [excursoes, buscaExcursao, visibilidadeExcursao]);
+
+  const contadoresStatus = useMemo(() => {
+    const contar = (fn) => excursoesBase.filter(fn).length;
+    return {
+      pendentes: contar(
+        (e) => e.status === 'em_analise' && e.visibilidade === 'publica'
+      ),
+      ajustes: contar((e) => e.status === 'ajustes_solicitados'),
+      aprovadas: contar(
+        (e) =>
+          e.status === 'publicada' &&
+          (!e.data_volta || e.data_volta >= hoje)
+      ),
+      realizadas: contar(
+        (e) =>
+          e.status === 'encerrada' ||
+          (e.status === 'publicada' &&
+            Boolean(e.data_volta) &&
+            e.data_volta < hoje)
+      ),
+      rejeitadas: contar((e) => e.status === 'rejeitada'),
+      rascunhos: contar((e) => e.status === 'rascunho'),
+      todas: excursoesBase.length,
+    };
+  }, [excursoesBase, hoje]);
+
+  const excursoesFiltradas = useMemo(() => {
+    const lista = excursoesBase.filter((item) => {
+      if (filtroExcursao === 'pendentes') {
+        return item.status === 'em_analise' && item.visibilidade === 'publica';
+      }
+      if (filtroExcursao === 'ajustes') return item.status === 'ajustes_solicitados';
+      if (filtroExcursao === 'aprovadas') {
+        return item.status === 'publicada' &&
+          (!item.data_volta || item.data_volta >= hoje);
+      }
+      if (filtroExcursao === 'realizadas') {
+        return item.status === 'encerrada' ||
+          (item.status === 'publicada' &&
+            Boolean(item.data_volta) &&
+            item.data_volta < hoje);
+      }
+      if (filtroExcursao === 'rejeitadas') return item.status === 'rejeitada';
+      if (filtroExcursao === 'rascunhos') return item.status === 'rascunho';
+      return true;
+    });
+    return [...lista].sort((a, b) => {
+      if (ordenacaoExcursao === 'antigas') {
+        return new Date(a.created_at || 0) - new Date(b.created_at || 0);
+      }
+      if (ordenacaoExcursao === 'proxima') {
+        const aData = a.data_ida ? new Date(`${a.data_ida}T00:00:00`) : new Date('9999-12-31');
+        const bData = b.data_ida ? new Date(`${b.data_ida}T00:00:00`) : new Date('9999-12-31');
+        return aData - bData;
+      }
+      return new Date(b.created_at || 0) - new Date(a.created_at || 0);
+    });
+  }, [excursoesBase, filtroExcursao, ordenacaoExcursao, hoje]);
+
+  useEffect(() => {
+    setPaginaExcursao(1);
+  }, [buscaExcursao, visibilidadeExcursao, ordenacaoExcursao, filtroExcursao]);
+
+  const totalPaginas = Math.max(1, Math.ceil(excursoesFiltradas.length / 20));
+  const paginaSeguro = Math.min(paginaExcursao, totalPaginas);
+  const inicioPagina = (paginaSeguro - 1) * 20;
+  const excursoesPagina = excursoesFiltradas.slice(inicioPagina, inicioPagina + 20);
+  const fimPagina = Math.min(inicioPagina + 20, excursoesFiltradas.length);
 
   async function alterarStatus(id, status) {
     setAcaoEmCurso(`${id}-${status}`);
@@ -422,6 +537,28 @@ export default function AdminPage() {
 
         {aba === 'organizadores' && (
           <section>
+            <div className="bg-white border border-gray-100 rounded-2xl p-4 mb-5">
+              <div className="flex flex-col md:flex-row gap-3">
+                <div className="relative flex-1">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">🔍</span>
+                  <input
+                    value={buscaOrganizadores}
+                    onChange={(e) => setBuscaOrganizadores(e.target.value)}
+                    placeholder="Buscar por nome, e-mail, cidade ou WhatsApp"
+                    className="w-full border border-gray-200 rounded-xl pl-9 pr-3 py-2.5 text-sm"
+                  />
+                </div>
+                {buscaOrganizadores && (
+                  <button
+                    type="button"
+                    onClick={() => setBuscaOrganizadores('')}
+                    className="text-xs font-bold text-[#E35336]"
+                  >
+                    Limpar
+                  </button>
+                )}
+              </div>
+            </div>
             <div className="flex flex-wrap gap-2 mb-5">
               {[
                 ['pendentes', 'Pendentes'],
@@ -503,31 +640,88 @@ export default function AdminPage() {
 
         {aba === 'excursoes' && (
           <section className="space-y-4">
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => setFiltroExcursao('pendentes')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold ${
-                  filtroExcursao === 'pendentes'
-                    ? 'bg-amber-500 text-white'
-                    : 'bg-amber-50 text-amber-800 border border-amber-200'
-                }`}
-              >
-                Pendentes de análise ({pendentesAnalise})
-              </button>
-              <button
-                type="button"
-                onClick={() => setFiltroExcursao('todas')}
-                className={`px-4 py-2 rounded-xl text-xs font-bold ${
-                  filtroExcursao === 'todas'
-                    ? 'bg-[#324855] text-white'
-                    : 'bg-white text-gray-600 border border-gray-200'
-                }`}
-              >
-                Todas ({excursoes.length})
-              </button>
+            <div className="bg-white border border-gray-100 rounded-2xl p-4 space-y-3">
+              <div className="flex flex-col md:flex-row gap-3">
+                <div className="relative flex-1">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">🔍</span>
+                  <input
+                    value={buscaExcursao}
+                    onChange={(e) => setBuscaExcursao(e.target.value)}
+                    placeholder="Buscar por título, organizador, origem ou destino"
+                    className="w-full border border-gray-200 rounded-xl pl-9 pr-3 py-2.5 text-sm"
+                  />
+                </div>
+                {buscaExcursao && (
+                  <button
+                    type="button"
+                    onClick={() => setBuscaExcursao('')}
+                    className="text-xs font-bold text-[#E35336]"
+                  >
+                    Limpar
+                  </button>
+                )}
+                <select
+                  value={visibilidadeExcursao}
+                  onChange={(e) => setVisibilidadeExcursao(e.target.value)}
+                  className="border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-bold text-[#324855]"
+                >
+                  <option value="todas">Todas as visibilidades</option>
+                  <option value="publica">Vitrine Pública</option>
+                  <option value="link">Só por link</option>
+                </select>
+                <select
+                  value={ordenacaoExcursao}
+                  onChange={(e) => setOrdenacaoExcursao(e.target.value)}
+                  className="border border-gray-200 rounded-xl px-3 py-2.5 text-xs font-bold text-[#324855]"
+                >
+                  <option value="recentes">Mais recentes primeiro</option>
+                  <option value="proxima">Viagem mais próxima</option>
+                  <option value="antigas">Mais antigas primeiro</option>
+                </select>
+                {(buscaExcursao ||
+                  visibilidadeExcursao !== 'todas' ||
+                  filtroExcursao !== 'todas' ||
+                  ordenacaoExcursao !== 'recentes') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBuscaExcursao('');
+                      setVisibilidadeExcursao('todas');
+                      setFiltroExcursao('todas');
+                      setOrdenacaoExcursao('recentes');
+                    }}
+                    className="text-xs font-bold text-[#E35336]"
+                  >
+                    Limpar filtros
+                  </button>
+                )}
+              </div>
             </div>
-            {excursoesOrdenadas.map((item) => (
+            <div className="flex flex-wrap gap-2">
+              {[
+                ['pendentes', 'Pendentes de aprovação', contadoresStatus.pendentes],
+                ['ajustes', 'Pendentes de ajustes', contadoresStatus.ajustes],
+                ['aprovadas', 'Aprovadas / Ativas', contadoresStatus.aprovadas],
+                ['realizadas', 'Realizadas / Encerradas', contadoresStatus.realizadas],
+                ['rejeitadas', 'Rejeitadas', contadoresStatus.rejeitadas],
+                ['rascunhos', 'Rascunhos', contadoresStatus.rascunhos],
+                ['todas', 'Todas', contadoresStatus.todas],
+              ].map(([valor, nome, contador]) => (
+                <button
+                  key={valor}
+                  type="button"
+                  onClick={() => setFiltroExcursao(valor)}
+                  className={`px-3 py-2 rounded-xl text-xs font-bold ${
+                    filtroExcursao === valor
+                      ? 'bg-[#324855] text-white'
+                      : 'bg-white text-gray-600 border border-gray-200'
+                  }`}
+                >
+                  {nome} ({contador})
+                </button>
+              ))}
+            </div>
+            {excursoesPagina.map((item) => (
               <article key={item.id} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                 <div className="flex flex-col lg:flex-row lg:justify-between gap-4">
                   <div>
@@ -552,7 +746,7 @@ export default function AdminPage() {
                     </div>
                     <div className="flex flex-wrap gap-2 mt-3">
                       <span className={`px-2.5 py-1 rounded-full text-xs font-bold ${badgeStatus(item.status)}`}>
-                        {item.status || 'sem status'}
+                        {labelStatusExcursao(item, hoje)}
                       </span>
                       <span className="bg-gray-100 text-gray-600 px-2.5 py-1 rounded-full text-xs font-bold">
                         {item.visibilidade === 'link'
@@ -560,6 +754,13 @@ export default function AdminPage() {
                           : 'Vitrine Pública'}
                       </span>
                     </div>
+                    {(item.status === 'ajustes_solicitados' || item.status === 'rejeitada') &&
+                      item.motivo_rejeicao && (
+                        <p className="text-xs text-gray-600 bg-gray-50 border border-gray-100 rounded-lg px-3 py-2 mt-3">
+                          <strong className="text-[#324855]">Motivo:</strong>{' '}
+                          {item.motivo_rejeicao}
+                        </p>
+                      )}
                   </div>
                   <div className="flex flex-col gap-2 self-start lg:self-auto">
                     {item.visibilidade === 'publica' &&
@@ -689,10 +890,55 @@ export default function AdminPage() {
                 </div>
               </article>
             ))}
-            {excursoesOrdenadas.length === 0 && (
-              <p className="text-sm text-gray-500 bg-white rounded-2xl p-6 text-center">
-                Nenhuma excursão cadastrada.
-              </p>
+            {excursoesFiltradas.length === 0 && (
+              <div className="text-sm text-gray-500 bg-white rounded-2xl p-6 text-center">
+                <p>
+                  {excursoes.length === 0
+                    ? 'Nenhuma excursão cadastrada.'
+                    : 'Nenhuma excursão encontrada para este filtro ou busca.'}
+                </p>
+                {excursoes.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBuscaExcursao('');
+                      setVisibilidadeExcursao('todas');
+                      setFiltroExcursao('todas');
+                    }}
+                    className="mt-3 text-xs font-bold text-[#E35336]"
+                  >
+                    Ver todas
+                  </button>
+                )}
+              </div>
+            )}
+            {excursoesFiltradas.length > 0 && (
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 bg-white border border-gray-100 rounded-2xl p-4">
+                <p className="text-xs text-gray-500">
+                  Mostrando {inicioPagina + 1}–{fimPagina} de {excursoesFiltradas.length} excursões
+                </p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={paginaSeguro <= 1}
+                    onClick={() => setPaginaExcursao(paginaSeguro - 1)}
+                    className="px-3 py-2 rounded-lg border border-gray-200 text-xs font-bold disabled:opacity-40"
+                  >
+                    Anterior
+                  </button>
+                  <span className="px-3 py-2 text-xs font-bold">
+                    Página {paginaSeguro} de {totalPaginas}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={paginaSeguro >= totalPaginas}
+                    onClick={() => setPaginaExcursao(paginaSeguro + 1)}
+                    className="px-3 py-2 rounded-lg border border-gray-200 text-xs font-bold disabled:opacity-40"
+                  >
+                    Próxima
+                  </button>
+                </div>
+              </div>
             )}
           </section>
         )}
