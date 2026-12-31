@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import { supabase } from '@/lib/supabase';
+import { limparDigitos } from '@/lib/validacoesViajante';
 
 function formatarMoeda(valor) {
   return Number(valor || 0).toLocaleString('pt-BR', {
@@ -20,11 +21,18 @@ function formatarData(dataStr) {
   return `${partes[2]}/${partes[1]}/${partes[0]}`;
 }
 
+function hojeIso() {
+  const hoje = new Date();
+  return `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-${String(
+    hoje.getDate()
+  ).padStart(2, '0')}`;
+}
+
 const LABEL_PAGAMENTO = {
   pendente: 'Pendente',
   sinal: 'Sinal pago',
   quitado: 'Quitado',
-  cancelado: 'Cancelado',
+  cancelado: 'Cancelada',
 };
 
 const BADGE_PAGAMENTO = {
@@ -40,216 +48,248 @@ export default function MinhasViagens() {
   const [reservas, setReservas] = useState([]);
   const [esperas, setEsperas] = useState([]);
   const [erro, setErro] = useState('');
+  const [cancelandoId, setCancelandoId] = useState(null);
+
+  async function carregarViagens() {
+    try {
+      const {
+        data: { session },
+        error: sessionError,
+      } = await supabase.auth.getSession();
+      if (sessionError || !session?.user) {
+        router.replace('/login');
+        return;
+      }
+
+      const campos =
+        'titulo,origem,destino,data_ida,data_volta,preco,imagem_url,status,decisao_corte,data_corte,valor_sinal';
+      const [reservasRes, esperasRes] = await Promise.all([
+        supabase
+          .from('excursao_passageiros')
+          .select(`*, excursao:excursoes(${campos})`)
+          .eq('user_id', session.user.id)
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('excursao_lista_espera')
+          .select(`*, excursao:excursoes(${campos})`)
+          .eq('user_id', session.user.id)
+          .neq('status', 'desistiu')
+          .order('created_at', { ascending: false }),
+      ]);
+      if (reservasRes.error) throw reservasRes.error;
+      if (esperasRes.error) throw esperasRes.error;
+      setReservas(reservasRes.data || []);
+      setEsperas(esperasRes.data || []);
+    } catch (err) {
+      console.error('Erro ao carregar viagens:', err);
+      setErro('Não foi possível carregar suas viagens.');
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
-    async function carregarViagens() {
-      try {
-        const {
-          data: { session },
-          error: sessionError,
-        } = await supabase.auth.getSession();
-
-        if (sessionError || !session?.user) {
-          router.replace('/login');
-          return;
-        }
-
-        const camposExcursao =
-          'titulo,origem,destino,data_ida,data_volta,preco,imagem_url,decisao_corte,data_corte,valor_sinal';
-
-        const [reservasRes, esperasRes] = await Promise.all([
-          supabase
-            .from('excursao_passageiros')
-            .select(`*, excursao:excursoes(${camposExcursao})`)
-            .eq('user_id', session.user.id)
-            .order('created_at', { ascending: false }),
-          supabase
-            .from('excursao_lista_espera')
-            .select(`*, excursao:excursoes(${camposExcursao})`)
-            .eq('user_id', session.user.id)
-            .order('created_at', { ascending: false }),
-        ]);
-
-        if (reservasRes.error) throw reservasRes.error;
-        if (esperasRes.error) throw esperasRes.error;
-        setReservas(reservasRes.data || []);
-        setEsperas(esperasRes.data || []);
-      } catch (err) {
-        console.error('Erro ao carregar minhas viagens:', err);
-        setErro('Não foi possível carregar suas viagens. Tente novamente.');
-      } finally {
-        setLoading(false);
-      }
-    }
-
     carregarViagens();
   }, [router]);
 
+  async function handleContato(reserva) {
+    const excursao = reserva.excursao;
+    const { data, error } = await supabase.rpc(
+      'obter_contato_organizador_reserva',
+      { p_excursao_id: reserva.excursao_id }
+    );
+    if (!error && data?.ok && data.whatsapp) {
+      const fone = limparDigitos(data.whatsapp);
+      window.open(
+        `https://wa.me/${fone.startsWith('55') ? fone : `55${fone}`}?text=${encodeURIComponent(
+          `Oi ${data.nome || 'organizador'}! Tenho uma reserva na excursão "${excursao.titulo}".`
+        )}`,
+        '_blank',
+        'noopener,noreferrer'
+      );
+    } else {
+      router.push('/contato');
+    }
+  }
+
+  async function handleCancelar(reserva) {
+    const passouCorte =
+      reserva.excursao?.data_corte &&
+      reserva.excursao.data_corte < hojeIso();
+    const mensagem = passouCorte
+      ? 'Cancelar esta reserva? A data de corte já passou e o sinal pode não ser reembolsável.'
+      : 'Cancelar esta reserva? A vaga será liberada para outra pessoa.';
+    if (!window.confirm(mensagem)) return;
+    setCancelandoId(reserva.id);
+    const { data, error } = await supabase.rpc('cancelar_minha_reserva', {
+      p_passageiro_id: reserva.id,
+    });
+    if (error || !data?.ok) {
+      console.error('Erro ao cancelar reserva:', error || data);
+      setErro('Não foi possível cancelar a reserva.');
+    } else {
+      setReservas((prev) =>
+        prev.map((item) =>
+          item.id === reserva.id
+            ? { ...item, status_pagamento: 'cancelado' }
+            : item
+        )
+      );
+    }
+    setCancelandoId(null);
+  }
+
+  async function handleSairFila(espera) {
+    if (!window.confirm('Sair da lista de espera?')) return;
+    const { error } = await supabase
+      .from('excursao_lista_espera')
+      .update({ status: 'desistiu' })
+      .eq('id', espera.id)
+      .eq('user_id', espera.user_id);
+    if (error) {
+      console.error('Erro ao sair da fila:', error);
+      setErro('Não foi possível sair da fila.');
+      return;
+    }
+    setEsperas((prev) => prev.filter((item) => item.id !== espera.id));
+  }
+
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#F8F8F8] font-sans text-[#324855]">
+      <div className="min-h-screen bg-[#F8F8F8]">
         <Navbar />
-        <div className="flex justify-center items-center py-24">
-          <p className="text-sm font-semibold text-gray-500">Carregando viagens...</p>
-        </div>
+        <p className="text-center py-24 text-sm text-gray-500">Carregando viagens...</p>
       </div>
     );
   }
 
+  const reservasAtivas = reservas.filter((r) => r.status_pagamento !== 'cancelado');
+  const reservasCanceladas = reservas.filter((r) => r.status_pagamento === 'cancelado');
   const vazio = reservas.length === 0 && esperas.length === 0;
 
+  function CardReserva({ reserva }) {
+    const exc = reserva.excursao;
+    const canceladaReserva = reserva.status_pagamento === 'cancelado';
+    const viagemCancelada = exc?.decisao_corte === 'cancelada';
+    const confirmada = exc?.decisao_corte === 'confirmada';
+    const passouCorte = exc?.data_corte && exc.data_corte < hojeIso();
+    return (
+      <article className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-lg font-extrabold">{exc?.titulo || 'Excursão'}</h3>
+          <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full border ${BADGE_PAGAMENTO[reserva.status_pagamento]}`}>
+            {LABEL_PAGAMENTO[reserva.status_pagamento]}
+          </span>
+        </div>
+        <p className="text-xs text-gray-500 mt-2">
+          {exc?.origem} → <strong>{exc?.destino}</strong> • {formatarData(exc?.data_ida)}
+        </p>
+        <p className="text-sm font-bold mt-3">{reserva.nome_completo}</p>
+        <p className="text-xs text-gray-500">
+          Documento: {reserva.documento || '-'} • Embarque: {reserva.ponto_embarque || '-'}
+        </p>
+        <p className="text-sm font-bold text-[#324855] mt-2">
+          Pago {formatarMoeda(reserva.valor_pago)} de {formatarMoeda(reserva.valor_total)}
+        </p>
+        {exc?.data_corte && (
+          <p className="text-xs text-gray-500 mt-2">
+            Data de corte: {formatarData(exc.data_corte)}.
+            {passouCorte ? ' O prazo já passou.' : ' O prazo ainda está aberto.'}
+            {' '}Sinal não reembolsável após o corte.
+          </p>
+        )}
+        {confirmada && (
+          <p className="text-xs font-bold text-emerald-700 mt-2">Saída confirmada.</p>
+        )}
+        {viagemCancelada && (
+          <p className="text-xs font-bold text-red-700 mt-2">Viagem cancelada pelo organizador.</p>
+        )}
+        <div className="flex flex-wrap gap-2 mt-4">
+          <Link
+            href={`/excursoes/${reserva.excursao_id}`}
+            className="bg-[#324855] text-white text-xs font-bold px-4 py-2 rounded-lg"
+          >
+            Detalhes da viagem
+          </Link>
+          <button
+            type="button"
+            onClick={() => handleContato(reserva)}
+            className="bg-[#25D366] text-white text-xs font-bold px-4 py-2 rounded-lg"
+          >
+            Falar com organizador
+          </button>
+          {!canceladaReserva && !viagemCancelada && (
+            <button
+              type="button"
+              disabled={cancelandoId === reserva.id}
+              onClick={() => handleCancelar(reserva)}
+              className="border border-red-200 text-red-700 text-xs font-bold px-4 py-2 rounded-lg disabled:opacity-50"
+            >
+              {cancelandoId === reserva.id ? 'Cancelando...' : 'Cancelar reserva'}
+            </button>
+          )}
+        </div>
+      </article>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-[#F8F8F8] font-sans text-[#324855]">
+    <div className="min-h-screen bg-[#F8F8F8] text-[#324855]">
       <Navbar />
       <main className="max-w-4xl mx-auto px-4 py-12">
-        <Link
-          href="/minha-conta"
-          className="text-xs font-bold text-[#E35336] hover:underline flex items-center gap-1.5"
-        >
+        <Link href="/minha-conta" className="text-xs font-bold text-[#E35336]">
           ← Voltar para Minha conta
         </Link>
-        <h1 className="text-3xl font-extrabold text-[#324855] mt-5 mb-8">
-          Minhas viagens
-        </h1>
-
-        {erro && (
-          <div className="mb-6 bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl p-4">
-            {erro}
-          </div>
-        )}
+        <h1 className="text-3xl font-extrabold mt-5 mb-8">Minhas viagens</h1>
+        {erro && <div className="bg-red-50 text-red-700 rounded-xl p-3 text-sm mb-5">{erro}</div>}
 
         {vazio ? (
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-10 text-center">
-            <div className="text-5xl mb-4">✈️</div>
-            <h2 className="text-xl font-extrabold text-[#324855] mb-2">
-              Nenhuma viagem reservada ainda
-            </h2>
-            <p className="text-sm text-gray-500 mb-8 font-medium leading-relaxed max-w-sm mx-auto">
-              Você ainda não garantiu sua vaga nem entrou em uma lista de espera.
-            </p>
-            <Link
-              href="/"
-              className="inline-block bg-[#E35336] hover:bg-[#c84126] text-white font-bold py-3.5 px-8 rounded-xl transition shadow text-sm"
-            >
-              Explorar excursões
-            </Link>
+          <div className="bg-white rounded-2xl border border-gray-100 p-10 text-center">
+            <h2 className="text-xl font-extrabold">Nenhuma viagem reservada ainda</h2>
+            <p className="text-sm text-gray-500 mt-2">Você ainda não reservou nem entrou na fila.</p>
           </div>
         ) : (
           <div className="space-y-10">
             <section>
-              <h2 className="text-xl font-extrabold text-[#324855] mb-4">
-                Minhas reservas ({reservas.length})
-              </h2>
-              {reservas.length === 0 ? (
-                <p className="text-sm text-gray-500">Nenhuma reserva encontrada.</p>
-              ) : (
-                <div className="space-y-4">
-                  {reservas.map((reserva) => {
-                    const exc = reserva.excursao;
-                    const cancelada = exc?.decisao_corte === 'cancelada';
-                    const confirmada = exc?.decisao_corte === 'confirmada';
-                    return (
-                      <article
-                        key={reserva.id}
-                        className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5"
-                      >
-                        <div className="flex flex-col sm:flex-row gap-4">
-                          {exc?.imagem_url && (
-                            <img
-                              src={exc.imagem_url}
-                              alt={exc.titulo}
-                              className="w-full sm:w-32 h-28 object-cover rounded-xl"
-                            />
-                          )}
-                          <div className="flex-1">
-                            <div className="flex flex-wrap items-center gap-2 mb-2">
-                              <h3 className="text-lg font-extrabold text-[#324855]">
-                                {exc?.titulo || 'Excursão'}
-                              </h3>
-                              <span
-                                className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full border ${
-                                  BADGE_PAGAMENTO[reserva.status_pagamento] ||
-                                  BADGE_PAGAMENTO.pendente
-                                }`}
-                              >
-                                {LABEL_PAGAMENTO[reserva.status_pagamento] ||
-                                  reserva.status_pagamento}
-                              </span>
-                            </div>
-                            <p className="text-xs text-gray-500">
-                              {exc?.origem} → <strong>{exc?.destino}</strong>
-                              {' • '}
-                              {formatarData(exc?.data_ida)} até {formatarData(exc?.data_volta)}
-                            </p>
-                            <p className="text-sm font-bold text-[#324855] mt-3">
-                              Pago {formatarMoeda(reserva.valor_pago)} de{' '}
-                              {formatarMoeda(reserva.valor_total)}
-                            </p>
-                            {reserva.ponto_embarque && (
-                              <p className="text-xs text-gray-500 mt-1">
-                                Embarque: <strong>{reserva.ponto_embarque}</strong>
-                              </p>
-                            )}
-                            {cancelada && (
-                              <p className="text-xs font-bold text-red-700 bg-red-50 border border-red-200 rounded-lg p-2 mt-3">
-                                Esta viagem foi cancelada pelo organizador.
-                              </p>
-                            )}
-                            {confirmada && (
-                              <p className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg p-2 mt-3">
-                                A saída desta viagem foi confirmada.
-                              </p>
-                            )}
-                            <Link
-                              href={`/excursoes/${reserva.excursao_id}`}
-                              className="inline-block mt-4 text-xs font-bold text-white bg-[#324855] hover:bg-[#E35336] px-4 py-2 rounded-lg transition"
-                            >
-                              Ver excursão
-                            </Link>
-                          </div>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              )}
+              <h2 className="text-xl font-extrabold mb-4">Minhas reservas ({reservasAtivas.length})</h2>
+              <div className="space-y-4">
+                {reservasAtivas.map((r) => <CardReserva key={r.id} reserva={r} />)}
+              </div>
             </section>
+
+            {reservasCanceladas.length > 0 && (
+              <section>
+                <h2 className="text-xl font-extrabold mb-4">Reservas canceladas ({reservasCanceladas.length})</h2>
+                <div className="space-y-4">
+                  {reservasCanceladas.map((r) => <CardReserva key={r.id} reserva={r} />)}
+                </div>
+              </section>
+            )}
 
             {esperas.length > 0 && (
               <section>
-                <h2 className="text-xl font-extrabold text-[#324855] mb-4">
-                  Lista de espera ({esperas.length})
-                </h2>
+                <h2 className="text-xl font-extrabold mb-4">Lista de espera ({esperas.length})</h2>
                 <div className="space-y-4">
-                  {esperas.map((espera) => {
-                    const exc = espera.excursao;
-                    return (
-                      <article
-                        key={espera.id}
-                        className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <h3 className="text-lg font-extrabold text-[#324855]">
-                            {exc?.titulo || 'Excursão'}
-                          </h3>
-                          <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
-                            {espera.status}
-                          </span>
-                        </div>
-                        <p className="text-xs text-gray-500 mt-2">
-                          {exc?.origem} → <strong>{exc?.destino}</strong>
-                          {' • '}
-                          {formatarData(exc?.data_ida)}
-                        </p>
-                        <Link
-                          href={`/excursoes/${espera.excursao_id}`}
-                          className="inline-block mt-4 text-xs font-bold text-[#E35336] hover:underline"
-                        >
+                  {esperas.map((espera) => (
+                    <article key={espera.id} className="bg-white rounded-2xl border border-gray-100 p-5">
+                      <h3 className="text-lg font-extrabold">{espera.excursao?.titulo || 'Excursão'}</h3>
+                      <p className="text-xs text-gray-500 mt-1">
+                        Status na fila: {espera.status}
+                      </p>
+                      <div className="flex gap-3 mt-3">
+                        <Link href={`/excursoes/${espera.excursao_id}`} className="text-xs font-bold text-[#E35336]">
                           Ver excursão
                         </Link>
-                      </article>
-                    );
-                  })}
+                        <button
+                          type="button"
+                          onClick={() => handleSairFila(espera)}
+                          className="text-xs font-bold text-red-700"
+                        >
+                          Sair da fila
+                        </button>
+                      </div>
+                    </article>
+                  ))}
                 </div>
               </section>
             )}

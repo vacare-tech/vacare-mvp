@@ -117,6 +117,24 @@ export default function MinhaConta() {
             </span>
           </Link>
 
+          {/* Meus passageiros */}
+          <Link
+            href="/minha-conta/passageiros"
+            className="flex items-center justify-between p-6 hover:bg-gray-50 transition group"
+          >
+            <div>
+              <h2 className="font-bold text-base text-[#324855] group-hover:text-[#E35336] transition">
+                Meus passageiros
+              </h2>
+              <p className="text-xs text-gray-500 mt-1 font-medium">
+                Cadastre acompanhantes para reservar mais rápido
+              </p>
+            </div>
+            <span className="text-[#E35336] text-xl font-bold group-hover:translate-x-1 transition-transform">
+              →
+            </span>
+          </Link>
+
           {/* Alterar senha */}
           <Link
             href="/esqueci-senha"
