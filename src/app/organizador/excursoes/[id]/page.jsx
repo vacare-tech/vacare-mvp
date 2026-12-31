@@ -366,6 +366,38 @@ export default function CockpitExcursao() {
     } finally {
       setRemovendoCustoId(null);
     }
+
+  }
+
+  async function handleReenviarAnalise() {
+    setFeedbackReenvio(null);
+    setErroGeral('');
+    setSalvandoEdicao(true);
+    try {
+      const { data, error } = await supabase
+        .from('excursoes')
+        .update({
+          status: 'em_analise',
+          motivo_rejeicao: null,
+          verificada: false,
+        })
+        .eq('id', excursao.id)
+        .select('*')
+        .single();
+      if (error) throw error;
+      setExcursao(data);
+      setEditStatus('em_analise');
+      setSucessoEdicao('Excursão reenviada para análise da equipe Vacare.');
+      setFeedbackReenvio({ tipo:'sucesso', texto:'Excursão reenviada para análise.' });
+      setToastFeedback({ tipo:'sucesso', texto:'Excursão reenviada para análise.' });
+    } catch (err) {
+      console.error('Erro ao reenviar para análise:', err);
+      setErroGeral('Não foi possível reenviar para análise.');
+      setFeedbackReenvio({ tipo:'erro', texto:'Não foi possível reenviar para análise.' });
+      setToastFeedback({ tipo:'erro', texto:'Não foi possível reenviar para análise.' });
+    } finally {
+      setSalvandoEdicao(false);
+    }
   }
 
   async function handleSalvarEdicao(e) {
@@ -490,37 +522,6 @@ export default function CockpitExcursao() {
       !window.confirm('Cancelar esta viagem? Esta ação altera a decisão de corte.')
     ) {
       return;
-    }
-
-    async function handleReenviarAnalise() {
-      setFeedbackReenvio(null);
-      setErroGeral('');
-      setSalvandoEdicao(true);
-      try {
-        const { data, error } = await supabase
-          .from('excursoes')
-          .update({
-            status: 'em_analise',
-            motivo_rejeicao: null,
-            verificada: false,
-          })
-          .eq('id', excursao.id)
-          .select('*')
-          .single();
-        if (error) throw error;
-        setExcursao(data);
-        setEditStatus('em_analise');
-        setSucessoEdicao('Excursão reenviada para análise da equipe Vacare.');
-        setFeedbackReenvio({ tipo:'sucesso', texto:'Excursão reenviada para análise.' });
-        setToastFeedback({ tipo:'sucesso', texto:'Excursão reenviada para análise.' });
-      } catch (err) {
-        console.error('Erro ao reenviar para análise:', err);
-        setErroGeral('Não foi possível reenviar para análise.');
-        setFeedbackReenvio({ tipo:'erro', texto:'Não foi possível reenviar para análise.' });
-        setToastFeedback({ tipo:'erro', texto:'Não foi possível reenviar para análise.' });
-      } finally {
-        setSalvandoEdicao(false);
-      }
     }
 
     setErroGeral('');
