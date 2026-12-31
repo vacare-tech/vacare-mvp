@@ -99,6 +99,26 @@ export default function AdminPage() {
   const [organizadores, setOrganizadores] = useState([]);
   const [excursoes, setExcursoes] = useState([]);
   const [mensagens, setMensagens] = useState([]);
+  const [usuarios, setUsuarios] = useState([]);
+  const [resumoUsuarios, setResumoUsuarios] = useState({
+    total: 0,
+    organizadores: 0,
+    viajantes: 0,
+    ativosUltimos30Dias: 0,
+  });
+  const [carregandoUsuarios, setCarregandoUsuarios] = useState(false);
+  const [erroUsuarios, setErroUsuarios] = useState('');
+  const [avisoServiceRole, setAvisoServiceRole] = useState('');
+  const [adminUserId, setAdminUserId] = useState(null);
+  const [buscaUsuarios, setBuscaUsuarios] = useState('');
+  const [filtroUsuarios, setFiltroUsuarios] = useState('todos');
+  const [paginaUsuarios, setPaginaUsuarios] = useState(1);
+  const [usuarioSenha, setUsuarioSenha] = useState(null);
+  const [novaSenha, setNovaSenha] = useState('');
+  const [mostrarSenha, setMostrarSenha] = useState(false);
+  const [salvandoSenha, setSalvandoSenha] = useState(false);
+  const [usuarioExcluir, setUsuarioExcluir] = useState(null);
+  const [confirmarExcluir, setConfirmarExcluir] = useState('');
   const [filtroOrganizadores, setFiltroOrganizadores] = useState('todos');
   const [buscaOrganizadores, setBuscaOrganizadores] = useState('');
   const [filtroExcursao, setFiltroExcursao] = useState('todas');
@@ -123,6 +143,7 @@ export default function AdminPage() {
           router.push('/login');
           return;
         }
+        setAdminUserId(session.user.id);
 
         const { data: isAdmin, error: adminError } = await supabase.rpc('is_admin');
         if (adminError) throw adminError;
@@ -171,6 +192,45 @@ export default function AdminPage() {
 
     carregarPainel();
   }, [router]);
+
+  async function carregarUsuarios() {
+    setCarregandoUsuarios(true);
+    setErroUsuarios('');
+    setAvisoServiceRole('');
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!session?.access_token) throw new Error('Sessão inválida.');
+      const response = await fetch('/api/admin/usuarios', {
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+        },
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) {
+        if (String(data.erro || '').includes('SUPABASE_SERVICE_ROLE_KEY')) {
+          setAvisoServiceRole(
+            'SUPABASE_SERVICE_ROLE_KEY não está configurada. Configure a variável no .env.local e na Vercel para usar a gestão de usuários.'
+          );
+          return;
+        }
+        throw new Error(data.erro || 'Não foi possível carregar usuários.');
+      }
+      setUsuarios(data.usuarios || []);
+      setResumoUsuarios(data.resumo || {
+        total: 0,
+        organizadores: 0,
+        viajantes: 0,
+        ativosUltimos30Dias: 0,
+      });
+    } catch (error) {
+      console.error('Erro ao carregar usuários:', error);
+      setErroUsuarios(error.message || 'Não foi possível carregar usuários.');
+    } finally {
+      setCarregandoUsuarios(false);
+    }
+  }
 
   const pendentes = organizadores.filter((item) => item.status === 'pendente').length;
   const verificadas = excursoes.filter((item) => item.verificada).length;
@@ -278,6 +338,120 @@ export default function AdminPage() {
   const inicioPagina = (paginaSeguro - 1) * 20;
   const excursoesPagina = excursoesFiltradas.slice(inicioPagina, inicioPagina + 20);
   const fimPagina = Math.min(inicioPagina + 20, excursoesFiltradas.length);
+
+  const usuariosFiltrados = useMemo(() => {
+    const termo = normalizarBusca(buscaUsuarios);
+    return usuarios.filter((usuario) => {
+      const texto = normalizarBusca(
+        `${usuario.nome || ''} ${usuario.email || ''} ${usuario.telefone || ''}`
+      );
+      const matchBusca = !termo || texto.includes(termo);
+      const matchFiltro =
+        filtroUsuarios === 'todos' ||
+        (filtroUsuarios === 'organizadores' && usuario.papel === 'organizador') ||
+        (filtroUsuarios === 'viajantes' && usuario.papel === 'viajante') ||
+        (filtroUsuarios === 'ativos' &&
+          usuario.last_sign_in_at &&
+          new Date(usuario.last_sign_in_at).getTime() >=
+            Date.now() - 30 * 24 * 60 * 60 * 1000) ||
+        (filtroUsuarios === 'admins' && usuario.ehAdmin);
+      return matchBusca && matchFiltro;
+    });
+  }, [usuarios, buscaUsuarios, filtroUsuarios]);
+
+  useEffect(() => {
+    setPaginaUsuarios(1);
+  }, [buscaUsuarios, filtroUsuarios]);
+
+  const totalPaginasUsuarios = Math.max(1, Math.ceil(usuariosFiltrados.length / 20));
+  const paginaUsuariosSeguro = Math.min(paginaUsuarios, totalPaginasUsuarios);
+  const inicioUsuarios = (paginaUsuariosSeguro - 1) * 20;
+  const usuariosPagina = usuariosFiltrados.slice(inicioUsuarios, inicioUsuarios + 20);
+
+  function gerarSenhaTemporaria() {
+    const letras = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
+    let senha = '';
+    for (let i = 0; i < 12; i += 1) {
+      senha += letras.charAt(Math.floor(Math.random() * letras.length));
+    }
+    setNovaSenha(senha);
+  }
+
+  async function copiarSenha() {
+    if (!novaSenha) return;
+    await navigator.clipboard.writeText(novaSenha);
+  }
+
+  async function salvarSenha() {
+    if (novaSenha.length < 6) {
+      setErroUsuarios('A nova senha deve ter pelo menos 6 caracteres.');
+      return;
+    }
+    setSalvandoSenha(true);
+    setErroUsuarios('');
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const response = await fetch(`/api/admin/usuarios/${usuarioSenha.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ novaSenha }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.erro || 'Não foi possível alterar a senha.');
+      setUsuarioSenha(null);
+      setNovaSenha('');
+    } catch (error) {
+      setErroUsuarios(error.message);
+    } finally {
+      setSalvandoSenha(false);
+    }
+  }
+
+  async function apagarUsuario() {
+    if (confirmarExcluir !== 'APAGAR') {
+      setErroUsuarios('Digite APAGAR para confirmar.');
+      return;
+    }
+    setSalvandoSenha(true);
+    setErroUsuarios('');
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const response = await fetch(`/api/admin/usuarios/${usuarioExcluir.id}`, {
+        method: 'DELETE',
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+        },
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.erro || 'Não foi possível apagar.');
+      setUsuarios((lista) => lista.filter((item) => item.id !== usuarioExcluir.id));
+      setResumoUsuarios((resumo) => ({
+        ...resumo,
+        total: Math.max(0, resumo.total - 1),
+        organizadores:
+          usuarioExcluir.papel === 'organizador'
+            ? Math.max(0, resumo.organizadores - 1)
+            : resumo.organizadores,
+        viajantes:
+          usuarioExcluir.papel === 'viajante'
+            ? Math.max(0, resumo.viajantes - 1)
+            : resumo.viajantes,
+      }));
+      setUsuarioExcluir(null);
+      setConfirmarExcluir('');
+    } catch (error) {
+      setErroUsuarios(error.message);
+    } finally {
+      setSalvandoSenha(false);
+    }
+  }
 
   async function alterarStatus(id, status) {
     setAcaoEmCurso(`${id}-${status}`);
@@ -460,6 +634,7 @@ export default function AdminPage() {
 
   const abas = [
     ['organizadores', 'Organizadores', pendentes],
+    ['usuarios', 'Usuários', resumoUsuarios.total],
     ['excursoes', 'Excursões', excursoes.length],
     ['mensagens', 'Mensagens de contato', mensagens.length],
   ];
@@ -520,7 +695,12 @@ export default function AdminPage() {
           {abas.map(([valor, nome, contador]) => (
             <button
               key={valor}
-              onClick={() => setAba(valor)}
+              onClick={() => {
+                setAba(valor);
+                if (valor === 'usuarios' && usuarios.length === 0 && !carregandoUsuarios) {
+                  carregarUsuarios();
+                }
+              }}
               className={`px-4 py-3 text-sm font-bold border-b-2 whitespace-nowrap transition ${
                 aba === valor
                   ? 'border-[#E35336] text-[#E35336]'
@@ -556,6 +736,171 @@ export default function AdminPage() {
                   >
                     Limpar
                   </button>
+                )}
+
+                {aba === 'usuarios' && (
+                  <section className="space-y-5">
+                    {avisoServiceRole && (
+                      <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-sm text-amber-900">
+                        {avisoServiceRole}
+                      </div>
+                    )}
+                    {erroUsuarios && (
+                      <div className="bg-red-50 border border-red-200 rounded-xl p-3 text-sm text-red-700">
+                        {erroUsuarios}
+                      </div>
+                    )}
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                      {[
+                        ['Total de Usuários', resumoUsuarios.total],
+                        ['Organizadores', resumoUsuarios.organizadores],
+                        ['Viajantes', resumoUsuarios.viajantes],
+                        ['Ativos nos últimos 30 dias', resumoUsuarios.ativosUltimos30Dias],
+                      ].map(([nome, valor]) => (
+                        <div key={nome} className="bg-white border border-gray-100 rounded-2xl p-4">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-gray-400">{nome}</p>
+                          <p className="text-2xl font-extrabold text-[#324855] mt-2">{valor}</p>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="bg-white border border-gray-100 rounded-2xl p-4">
+                      <div className="flex flex-col md:flex-row gap-3">
+                        <input
+                          value={buscaUsuarios}
+                          onChange={(e) => setBuscaUsuarios(e.target.value)}
+                          placeholder="Buscar por nome, e-mail ou telefone"
+                          className="flex-1 border border-gray-200 rounded-xl px-3 py-2.5 text-sm"
+                        />
+                        {buscaUsuarios && (
+                          <button type="button" onClick={() => setBuscaUsuarios('')} className="text-xs font-bold text-[#E35336]">
+                            Limpar
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {[
+                        ['todos', 'Todos', resumoUsuarios.total],
+                        ['organizadores', 'Organizadores', resumoUsuarios.organizadores],
+                        ['viajantes', 'Viajantes', resumoUsuarios.viajantes],
+                        ['ativos', 'Ativos (30d)', resumoUsuarios.ativosUltimos30Dias],
+                        ['admins', 'Admins', usuarios.filter((u) => u.ehAdmin).length],
+                      ].map(([valor, nome, contador]) => (
+                        <button
+                          key={valor}
+                          type="button"
+                          onClick={() => setFiltroUsuarios(valor)}
+                          className={`px-3 py-2 rounded-xl text-xs font-bold ${
+                            filtroUsuarios === valor
+                              ? 'bg-[#324855] text-white'
+                              : 'bg-white border border-gray-200 text-gray-600'
+                          }`}
+                        >
+                          {nome} ({contador})
+                        </button>
+                      ))}
+                    </div>
+                    {carregandoUsuarios && (
+                      <p className="text-sm text-gray-500">Carregando usuários...</p>
+                    )}
+                    {!carregandoUsuarios && usuariosPagina.map((usuario) => {
+                      const proprioAdmin = usuario.id === adminUserId;
+                      const bloquearSenha = usuario.ehAdmin && !proprioAdmin;
+                      const bloquearExcluir = usuario.ehAdmin || proprioAdmin;
+                      return (
+                        <article key={usuario.id} className="bg-white border border-gray-100 rounded-2xl p-5">
+                          <div className="flex flex-col lg:flex-row lg:justify-between gap-4">
+                            <div>
+                              <div className="flex flex-wrap gap-2 items-center">
+                                <h2 className="font-extrabold text-lg">{usuario.nome || 'Sem nome'}</h2>
+                                <span className={`text-[10px] font-bold px-2 py-1 rounded-full ${
+                                  usuario.papel === 'organizador'
+                                    ? 'bg-[#FFD0C7] text-[#E35336]'
+                                    : 'bg-gray-100 text-gray-600'
+                                }`}>
+                                  {usuario.papel === 'organizador' ? 'Organizador' : 'Viajante'}
+                                </span>
+                                {usuario.ehAdmin && (
+                                  <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-[#324855] text-white">
+                                    Admin
+                                  </span>
+                                )}
+                                {usuario.statusOrganizador && (
+                                  <span className={`text-[10px] font-bold px-2 py-1 rounded-full ${badgeStatus(usuario.statusOrganizador)}`}>
+                                    {usuario.statusOrganizador}
+                                  </span>
+                                )}
+                                <span className={`text-[10px] font-bold px-2 py-1 rounded-full ${
+                                  usuario.ativo ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-600'
+                                }`}>
+                                  {usuario.ativo ? 'Ativo' : 'Inativo/Banido'}
+                                </span>
+                              </div>
+                              <p className="text-sm text-gray-600 mt-2">{usuario.email || '-'}</p>
+                              <p className="text-xs text-gray-500 mt-1">
+                                Telefone: {usuario.telefone || '-'}
+                              </p>
+                              <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs text-gray-500 mt-3">
+                                <span>Cadastro: {formatarDataHora(usuario.created_at)}</span>
+                                <span>Último acesso: {formatarDataHora(usuario.last_sign_in_at)}</span>
+                                <span>
+                                  {usuario.papel === 'organizador'
+                                    ? `${usuario.quantidadeExcursões} excursão(ões) criada(s)`
+                                    : `${usuario.quantidadeReservas} reserva(s)`}
+                                </span>
+                              </div>
+                            </div>
+                            <div className="flex flex-col gap-2 shrink-0">
+                              <button
+                                type="button"
+                                disabled={bloquearSenha}
+                                onClick={() => {
+                                  setUsuarioSenha(usuario);
+                                  setNovaSenha('');
+                                  setMostrarSenha(false);
+                                }}
+                                className="px-4 py-2 rounded-lg bg-[#324855] text-white text-xs font-bold disabled:opacity-40"
+                              >
+                                Alterar senha
+                              </button>
+                              <button
+                                type="button"
+                                disabled={bloquearExcluir}
+                                onClick={() => {
+                                  setUsuarioExcluir(usuario);
+                                  setConfirmarExcluir('');
+                                }}
+                                className="px-4 py-2 rounded-lg border border-red-200 text-red-700 text-xs font-bold disabled:opacity-40"
+                              >
+                                Apagar cadastro
+                              </button>
+                            </div>
+                          </div>
+                        </article>
+                      );
+                    })}
+                    {!carregandoUsuarios && usuariosPagina.length === 0 && (
+                      <p className="bg-white rounded-2xl p-6 text-center text-sm text-gray-500">
+                        Nenhum usuário encontrado.
+                      </p>
+                    )}
+                    {usuariosFiltrados.length > 0 && (
+                      <div className="flex flex-col sm:flex-row sm:justify-between gap-3 bg-white border border-gray-100 rounded-2xl p-4">
+                        <p className="text-xs text-gray-500">
+                          Mostrando {inicioUsuarios + 1}–{Math.min(inicioUsuarios + 20, usuariosFiltrados.length)} de {usuariosFiltrados.length}
+                        </p>
+                        <div className="flex gap-2">
+                          <button type="button" disabled={paginaUsuariosSeguro <= 1} onClick={() => setPaginaUsuarios(paginaUsuariosSeguro - 1)} className="px-3 py-2 border rounded-lg text-xs font-bold disabled:opacity-40">
+                            Anterior
+                          </button>
+                          <span className="px-3 py-2 text-xs font-bold">Página {paginaUsuariosSeguro} de {totalPaginasUsuarios}</span>
+                          <button type="button" disabled={paginaUsuariosSeguro >= totalPaginasUsuarios} onClick={() => setPaginaUsuarios(paginaUsuariosSeguro + 1)} className="px-3 py-2 border rounded-lg text-xs font-bold disabled:opacity-40">
+                            Próxima
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </section>
                 )}
               </div>
             </div>
@@ -978,6 +1323,111 @@ export default function AdminPage() {
               </p>
             )}
           </section>
+        )}
+
+        {usuarioSenha && (
+          <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl p-6 max-w-md w-full">
+              <h2 className="text-xl font-extrabold">Alterar senha</h2>
+              <p className="text-sm text-gray-500 mt-2">
+                Usuário: <strong>{usuarioSenha.nome}</strong>
+              </p>
+              <div className="relative mt-4">
+                <input
+                  type={mostrarSenha ? 'text' : 'password'}
+                  value={novaSenha}
+                  onChange={(e) => setNovaSenha(e.target.value)}
+                  placeholder="Nova senha (mín. 6 caracteres)"
+                  className="w-full border border-gray-200 rounded-xl px-3 py-3 pr-20 text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => setMostrarSenha((valor) => !valor)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#E35336]"
+                >
+                  {mostrarSenha ? 'Ocultar' : 'Mostrar'}
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-2 mt-3">
+                <button
+                  type="button"
+                  onClick={gerarSenhaTemporaria}
+                  className="px-3 py-2 rounded-lg border border-gray-200 text-xs font-bold"
+                >
+                  Gerar senha temporária
+                </button>
+                <button
+                  type="button"
+                  disabled={!novaSenha}
+                  onClick={copiarSenha}
+                  className="px-3 py-2 rounded-lg border border-gray-200 text-xs font-bold disabled:opacity-40"
+                >
+                  Copiar
+                </button>
+              </div>
+              <div className="flex justify-end gap-2 mt-5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUsuarioSenha(null);
+                    setNovaSenha('');
+                  }}
+                  className="px-4 py-2 rounded-lg border border-gray-200 text-xs font-bold"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={salvandoSenha}
+                  onClick={salvarSenha}
+                  className="px-4 py-2 rounded-lg bg-[#E35336] text-white text-xs font-bold disabled:opacity-50"
+                >
+                  {salvandoSenha ? 'Salvando...' : 'Salvar nova senha'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {usuarioExcluir && (
+          <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl p-6 max-w-md w-full">
+              <h2 className="text-xl font-extrabold text-red-700">Apagar cadastro permanentemente</h2>
+              <p className="text-sm text-gray-600 mt-3">
+                Esta ação remove o usuário do Auth e pode remover dados de cadastro vinculados.
+                Excursões vinculadas a organizadores ficam sem organizador, conforme a foreign key existente.
+                Esta ação não pode ser desfeita.
+              </p>
+              <p className="text-sm font-bold mt-4">
+                Digite <strong>APAGAR</strong> para confirmar:
+              </p>
+              <input
+                value={confirmarExcluir}
+                onChange={(e) => setConfirmarExcluir(e.target.value)}
+                className="w-full border border-red-200 rounded-xl px-3 py-3 mt-2 text-sm"
+              />
+              <div className="flex justify-end gap-2 mt-5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUsuarioExcluir(null);
+                    setConfirmarExcluir('');
+                  }}
+                  className="px-4 py-2 rounded-lg border border-gray-200 text-xs font-bold"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={salvandoSenha || confirmarExcluir !== 'APAGAR'}
+                  onClick={apagarUsuario}
+                  className="px-4 py-2 rounded-lg bg-red-700 text-white text-xs font-bold disabled:opacity-40"
+                >
+                  {salvandoSenha ? 'Apagando...' : 'Confirmar exclusão'}
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </main>
     </div>
