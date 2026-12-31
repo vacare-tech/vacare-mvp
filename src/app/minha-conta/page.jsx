@@ -9,9 +9,6 @@ import { supabase } from '@/lib/supabase';
 export default function MinhaConta() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
-  const [user, setUser] = useState(null);
-  const [orgRecord, setOrgRecord] = useState(null);
-  const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
     async function checkAuthAndOrg() {
@@ -20,25 +17,6 @@ export default function MinhaConta() {
         if (!session?.user) {
           router.push('/login');
           return;
-        }
-        const currentUser = session.user;
-        setUser(currentUser);
-
-        const { data: adminData, error: adminError } = await supabase.rpc('is_admin');
-        if (adminError) {
-          console.error('Erro ao verificar administrador:', adminError);
-        } else {
-          setIsAdmin(Boolean(adminData));
-        }
-
-        const { data: orgData } = await supabase
-          .from('organizadores')
-          .select('status')
-          .eq('user_id', currentUser.id)
-          .maybeSingle();
-
-        if (orgData) {
-          setOrgRecord(orgData);
         }
       } catch (err) {
         console.error('Erro ao carregar dados da conta:', err);
@@ -59,17 +37,6 @@ export default function MinhaConta() {
       </div>
     );
   }
-
-  const isOrganizadorAprovado = orgRecord?.status === 'aprovado';
-  const organizadorHref = isOrganizadorAprovado ? '/organizador/painel' : '/organizador';
-
-  const organizadorSubtitle = orgRecord
-    ? isOrganizadorAprovado
-      ? 'Gerencie suas excursões, custos e passageiros'
-      : orgRecord.status === 'pendente'
-      ? 'Solicitação pendente'
-      : `Status: ${orgRecord.status}`
-    : 'Cadastre-se para publicar excursões na Vacare';
 
   return (
     <div className="min-h-screen bg-[#F8F8F8] font-sans text-[#324855]">
@@ -172,51 +139,6 @@ export default function MinhaConta() {
           </Link>
         </div>
 
-        <div className="mt-8">
-          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2 px-1">
-            Para organizadores
-          </p>
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-            {/* Área do organizador */}
-            <Link
-              href={organizadorHref}
-              className="flex items-center justify-between p-6 hover:bg-gray-50 transition group"
-            >
-              <div>
-                <h2 className="font-bold text-base text-[#324855] group-hover:text-[#E35336] transition">
-                  Área do organizador
-                </h2>
-                <p className="text-xs text-gray-500 mt-1 font-medium">
-                  {organizadorSubtitle}
-                </p>
-              </div>
-              <span className="text-[#E35336] text-xl font-bold group-hover:translate-x-1 transition-transform">
-                →
-              </span>
-            </Link>
-          </div>
-        </div>
-
-        {isAdmin && (
-          <div className="mt-5">
-            <Link
-              href="/admin"
-              className="flex items-center justify-between bg-[#FFD0C7]/40 border border-[#FFD0C7] rounded-2xl p-5 hover:bg-[#FFD0C7]/60 transition group"
-            >
-              <div>
-                <h2 className="font-bold text-sm text-[#324855] group-hover:text-[#E35336] transition">
-                  Painel administrativo
-                </h2>
-                <p className="text-xs text-gray-500 mt-1">
-                  Gerencie organizadores, excursões e mensagens
-                </p>
-              </div>
-              <span className="text-[#E35336] text-xl font-bold group-hover:translate-x-1 transition-transform">
-                →
-              </span>
-            </Link>
-          </div>
-        )}
       </main>
     </div>
   );

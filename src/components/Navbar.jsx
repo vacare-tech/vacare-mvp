@@ -9,12 +9,46 @@ export default function Navbar() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [orgRecord, setOrgRecord] = useState(null);
+  const [orgLoaded, setOrgLoaded] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
+    async function carregarContexto(userId) {
+      setOrgLoaded(false);
+      setOrgRecord(null);
+      setIsAdmin(false);
+      if (!userId) {
+        setOrgLoaded(true);
+        return;
+      }
+
+      // Consulta o cadastro de organizador sem quebrar quando não existir.
+      const { data: orgData, error: orgError } = await supabase
+        .from('organizadores')
+        .select('status')
+        .eq('user_id', userId)
+        .maybeSingle();
+      if (orgError) {
+        console.error('Erro ao consultar cadastro de organizador:', orgError);
+      } else {
+        setOrgRecord(orgData || null);
+      }
+
+      const { data: adminData, error: adminError } = await supabase.rpc('is_admin');
+      if (adminError) {
+        console.error('Erro ao verificar administrador:', adminError);
+      } else {
+        setIsAdmin(Boolean(adminData));
+      }
+      setOrgLoaded(true);
+    }
+
     async function getAuthUser() {
       try {
         const { data: { session } } = await supabase.auth.getSession();
         setUser(session?.user ?? null);
+        await carregarContexto(session?.user?.id);
       } catch (err) {
         console.error("Error getting session:", err);
       } finally {
@@ -24,8 +58,9 @@ export default function Navbar() {
 
     getAuthUser();
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
       setUser(session?.user ?? null);
+      await carregarContexto(session?.user?.id);
     });
 
     return () => {
@@ -60,6 +95,7 @@ export default function Navbar() {
 
   const fullName = user?.user_metadata?.full_name || user?.email || "Usuário";
   const initial = fullName.charAt(0).toUpperCase();
+  const organizadorAprovado = orgRecord?.status === 'aprovado';
 
   return (
     <header className="bg-white">
@@ -94,7 +130,7 @@ export default function Navbar() {
               </button>
 
               {dropdownOpen && (
-                <div className="absolute right-0 mt-2 w-64 bg-white rounded-2xl shadow-xl border border-gray-100 py-3 z-50 text-left">
+                <div className="absolute right-0 mt-2 w-[min(22rem,calc(100vw-2rem))] max-h-[calc(100vh-6rem)] overflow-y-auto bg-white rounded-2xl shadow-xl border border-gray-100 py-3 z-50 text-left">
                   <div className="px-4 pb-3 border-b border-gray-100 flex items-center gap-3">
                     <div className="w-10 h-10 rounded-full bg-[#FFD0C7] text-[#E35336] font-extrabold flex items-center justify-center text-base shrink-0">
                       {initial}
@@ -106,6 +142,9 @@ export default function Navbar() {
                   </div>
 
                   <div className="pt-2">
+                    <p className="px-4 pb-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                      Conta / Viajante
+                    </p>
                     <Link
                       href="/minha-conta"
                       onClick={() => setDropdownOpen(false)}
@@ -121,13 +160,86 @@ export default function Navbar() {
                       <span className="text-[#E35336]">✈️</span> Minhas viagens
                     </Link>
                     <Link
+                      href="/minha-conta/passageiros"
+                      onClick={() => setDropdownOpen(false)}
+                      className="flex items-center gap-3 px-4 py-2.5 text-sm font-semibold text-[#324855] hover:bg-gray-50 transition"
+                    >
+                      <span className="text-[#E35336]">👥</span> Meus passageiros
+                    </Link>
+                    <Link
+                      href="/minha-conta/notificacoes"
+                      onClick={() => setDropdownOpen(false)}
+                      className="flex items-center gap-3 px-4 py-2.5 text-sm font-semibold text-[#324855] hover:bg-gray-50 transition"
+                    >
+                      <span className="text-[#E35336]">🔔</span> Notificações
+                    </Link>
+                    <Link
                       href="/contato"
                       onClick={() => setDropdownOpen(false)}
                       className="flex items-center gap-3 px-4 py-2.5 text-sm font-semibold text-[#324855] hover:bg-gray-50 transition"
                     >
                       <span className="text-[#E35336]">💬</span> Ajuda
                     </Link>
+
+                    {isAdmin && (
+                      <Link
+                        href="/admin"
+                        onClick={() => setDropdownOpen(false)}
+                        className="flex items-center gap-3 px-4 py-2.5 text-sm font-semibold text-[#324855] hover:bg-gray-50 transition"
+                      >
+                        <span className="text-[#E35336]">🛡️</span> Painel administrativo
+                      </Link>
+                    )}
                     
+                    <div className="my-2 border-t border-gray-100"></div>
+                    <p className="px-4 pb-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">
+                      Área do Organizador
+                    </p>
+
+                    {orgLoaded && !orgRecord && (
+                      <Link
+                        href="/organizador"
+                        onClick={() => setDropdownOpen(false)}
+                        className="flex items-center gap-3 px-4 py-2.5 text-sm font-semibold text-[#324855] hover:bg-gray-50 transition"
+                      >
+                        <span className="text-[#E35336]">＋</span> Quero organizar excursões
+                      </Link>
+                    )}
+
+                    {orgLoaded && orgRecord && (
+                      <>
+                        {organizadorAprovado ? (
+                          <>
+                            <Link
+                              href="/organizador/painel"
+                              onClick={() => setDropdownOpen(false)}
+                              className="flex items-center gap-3 px-4 py-2.5 text-sm font-semibold text-[#324855] hover:bg-gray-50 transition"
+                            >
+                              <span className="text-[#E35336]">📊</span> Painel do Organizador
+                            </Link>
+                            <Link
+                              href="/organizador/excursoes/nova"
+                              onClick={() => setDropdownOpen(false)}
+                              className="flex items-center gap-3 px-4 py-2.5 text-sm font-semibold text-[#324855] hover:bg-gray-50 transition"
+                            >
+                              <span className="text-[#E35336]">＋</span> Criar nova excursão
+                            </Link>
+                          </>
+                        ) : (
+                          <Link
+                            href="/organizador"
+                            onClick={() => setDropdownOpen(false)}
+                            className="flex items-center gap-3 px-4 py-2.5 text-sm font-semibold text-[#324855] hover:bg-gray-50 transition"
+                          >
+                            <span className="text-[#E35336]">📝</span>
+                            {orgRecord.status === 'pendente'
+                              ? 'Cadastro de organizador pendente'
+                              : `Cadastro de organizador: ${orgRecord.status || 'sem status'}`}
+                          </Link>
+                        )}
+                      </>
+                    )}
+
                     <div className="my-2 border-t border-gray-100"></div>
 
                     <button
