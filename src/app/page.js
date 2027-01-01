@@ -2,99 +2,30 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import Navbar from "@/components/Navbar";
 import { supabase } from "@/lib/supabase";
 
-const PACOTES_FALLBACK = [
-  {
-    id: 1,
-    destino: "Ouro Preto, MG",
-    categoria: "Excursão Feminina • Histórica",
-    diarias: "2 diárias",
-    embarque: "Belo Horizonte, Contagem",
-    descricao:
-      "Descubra o charme das ladeiras históricas, igrejas barrocas e a rica gastronomia mineira em uma viagem inesquecível.",
-    hotel: "Pousada das Artes (Centro Histórico)",
-    seguro_valor: "15.000,00",
-    organizadora: "Luana Lage",
-    reputacao_estrelas: 5,
-    reputacao_pct: "98%",
-    atividades:
-      "Tour guiado pelas igrejas históricas, visita a antigas minas de ouro, jantar temático tradicional e feira de pedra sabão.",
-    passeio_grupo:
-      "Sim (Acompanhamento de Guia de Turismo credenciado pelo Ministério do Turismo)",
-    preco: "240,00",
-    imagem:
-      "https://images.unsplash.com/photo-1626082929543-5bab0f090c42?w=600&q=80",
-  },
-  {
-    id: 2,
-    destino: "São Thomé das Letras, MG",
-    categoria: "Ecoturismo • Misticismo",
-    diarias: "3 diárias",
-    embarque: "Belo Horizonte, Betim",
-    descricao:
-      "Jornada energética pelas cachoeiras de quartzito, grutas e o pôr do sol inesquecível na Casa da Pirâmide. Ambiente seguro.",
-    hotel: "Eco-Pousada do Gnomo (Verificado)",
-    seguro_valor: "10.000,00",
-    organizadora: "Mariana Trips",
-    reputacao_estrelas: 4,
-    reputacao_pct: "95%",
-    atividades:
-      "Complexo da Cachoeira da Eubiose, Pôr do sol na Casa da Pirâmide, Luau feminino integrado na fogueira.",
-    passeio_grupo:
-      "Sim (Lotação máxima de 25 pessoas para manter o clima intimista e seguro)",
-    preco: "280,00",
-    imagem:
-      "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=600&q=80",
-  },
-  {
-    id: 3,
-    destino: "Arraial do Cabo, RJ",
-    categoria: "Praia • Lazer Feminino",
-    diarias: "4 diárias",
-    embarque: "Belo Horizonte, Juiz de Fora",
-    descricao:
-      "O Caribe brasileiro aguarda nosso bando! Passeio de escuna exclusivo, praias de águas cristalinas e momentos únicos.",
-    hotel: "Hotel Mar dos Anjos (Frente Mar)",
-    seguro_valor: "20.000,00",
-    organizadora: "Clara Viagens",
-    reputacao_estrelas: 5,
-    reputacao_pct: "100%",
-    atividades:
-      "Passeio de Escuna privativo, Mergulho de batismo guiado, Trilhas leves pelas praias preservadas.",
-    passeio_grupo:
-      "Sim (Transporte em van privativa exclusiva do bando do início ao fim)",
-    preco: "450,00",
-    imagem:
-      "https://images.unsplash.com/photo-1519046904884-53103b34b206?w=600&q=80",
-  },
-];
-
 export default function Home() {
+  const router = useRouter();
   const [origem, setOrigem] = useState("");
   const [destino, setDestino] = useState("");
   const [pacoteSelecionado, setPacoteSelecionado] = useState(null);
-  const [pacotes, setPacotes] = useState(PACOTES_FALLBACK);
+  const [pacotes, setPacotes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [contaEncerrada, setContaEncerrada] = useState(false);
 
   useEffect(() => {
     async function fetchExcursoes() {
       try {
-        const { data, error } = await supabase
-          .from("excursoes")
-          .select("*")
-          .eq("status", "publicada")
-          .eq("visibilidade", "publica")
-          .eq("verificada", true)
-          .not("organizador_id", "is", null)
-          .eq("reservas_pausadas", false)
-          .order("data_ida", { ascending: true });
-
-        if (!error && data && data.length > 0) {
+        const response = await fetch('/api/vitrine/excursoes');
+        const json = await response.json();
+        if (!response.ok || !json.ok) throw new Error(json.erro || 'Não foi possível carregar.');
+        const data = json.excursoes || [];
+        if (data.length > 0) {
           const normalizadas = data.map((item) => {
-            let diariasTexto = item.diarias;
+            const detalhes = item.detalhes_vitrine || {};
+            let diariasTexto = detalhes.diarias || item.diarias;
             if (!diariasTexto && item.data_ida && item.data_volta) {
               const ida = new Date(`${item.data_ida}T00:00:00`);
               const volta = new Date(`${item.data_volta}T00:00:00`);
@@ -115,22 +46,31 @@ export default function Home() {
 
             return {
               ...item,
-              embarque: item.embarque || item.origem || "A definir",
+              embarque: detalhes.embarques || item.embarque || item.origem || "A definir",
               imagem:
                 item.imagem ||
                 item.imagem_url ||
                 "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=600&q=80",
               organizadora:
-                item.organizadora || item.organizador_nome || "Organizador Vacare",
+                item.organizador_nome || item.organizadora || "Organizador Vacare",
               diarias: diariasTexto || "Várias diárias",
-              hotel: item.hotel || "A confirmar com a organizadora",
+              categoria: detalhes.tag_categoria || item.categoria || "Excursão Vacare",
+              hotel: detalhes.hospedagem || item.hotel || null,
               passeio_grupo:
-                item.passeio_grupo || "Sim (Grupo acompanhado pela organizadora)",
-              seguro_valor: item.seguro_valor || "A consultar",
+                detalhes.passeio_em_grupo || item.passeio_grupo || null,
+              seguro_valor:
+                detalhes.seguro_viagem || item.seguro_valor || null,
               atividades:
+                detalhes.o_que_faremos ||
                 item.atividades ||
                 item.descricao ||
-                "Consulte o roteiro completo com a organizadora.",
+                null,
+              reputacao_pct:
+                detalhes.avaliacoes_positivas || item.reputacao_pct || null,
+              reputacao_estrelas:
+                detalhes.estrelas || item.reputacao_estrelas || null,
+              selo_verificacao_texto:
+                detalhes.selo_verificacao_texto || null,
               preco: precoFormatado,
             };
           });
@@ -139,7 +79,7 @@ export default function Home() {
         }
       } catch (err) {
         console.error(
-          "Erro ao buscar excursoes do Supabase, usando fallback:",
+          "Erro ao buscar excursoes do Supabase:",
           err
         );
       } finally {
@@ -163,6 +103,17 @@ export default function Home() {
       : true;
     return matchOrigem && matchDestino;
   });
+
+  async function reservarMinhaVaga() {
+    if (!pacoteSelecionado?.id) return;
+    const destino = `/excursoes/${pacoteSelecionado.id}`;
+    const { data:{session} } = await supabase.auth.getSession();
+    if (session?.user) {
+      router.push(destino);
+    } else {
+      router.push(`/login?next=${encodeURIComponent(destino)}`);
+    }
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8F8F8] text-[#324855]">
@@ -332,29 +283,32 @@ export default function Home() {
                   <li>
                     <strong>Duração:</strong> {pacoteSelecionado.diarias}
                   </li>
-                  <li>
-                    <strong>Hospedagem:</strong> {pacoteSelecionado.hotel}
-                  </li>
-                  <li>
-                    <strong>Passeio em Grupo:</strong>{" "}
-                    {pacoteSelecionado.passeio_grupo}
-                  </li>
-                  <li>
-                    <strong>Seguro Viagem Incluso:</strong>{" "}
-                    <span className="font-bold text-[#324855]">
-                      {pacoteSelecionado.seguro_valor === "A consultar"
-                        ? "A consultar"
-                        : `Cobertura até R$ ${pacoteSelecionado.seguro_valor}`}
-                    </span>
-                  </li>
+                  {pacoteSelecionado.hotel && (
+                    <li><strong>Hospedagem:</strong> {pacoteSelecionado.hotel}</li>
+                  )}
+                  {pacoteSelecionado.passeio_grupo && (
+                    <li><strong>Passeio em Grupo:</strong> {pacoteSelecionado.passeio_grupo}</li>
+                  )}
+                  {pacoteSelecionado.seguro_valor && (
+                    <li>
+                      <strong>Seguro Viagem Incluso:</strong>{" "}
+                      <span className="font-bold text-[#324855]">
+                        Cobertura até R$ {pacoteSelecionado.seguro_valor}
+                      </span>
+                    </li>
+                  )}
                 </ul>
                 <hr className="my-4 border-gray-200" />
-                <h6 className="font-bold text-[#324855] text-sm mb-2 uppercase">
-                  O que faremos no local
-                </h6>
-                <p className="text-sm text-gray-500">
-                  {pacoteSelecionado.atividades}
-                </p>
+                {pacoteSelecionado.atividades && (
+                  <>
+                    <h6 className="font-bold text-[#324855] text-sm mb-2 uppercase">
+                      O que faremos no local
+                    </h6>
+                    <p className="text-sm text-gray-500">
+                      {pacoteSelecionado.atividades}
+                    </p>
+                  </>
+                )}
               </div>
 
               <div className="md:border-l md:border-gray-200 md:pl-6 flex flex-col justify-between">
@@ -366,38 +320,34 @@ export default function Home() {
                     {pacoteSelecionado.organizadora}
                   </p>
 
-                  <div className="w-full bg-gray-200 h-2 rounded-full overflow-hidden mb-2">
-                    <div
-                      className="bg-[#FF7E70] h-full rounded-full"
-                      style={{
-                        width: pacoteSelecionado.reputacao_pct || "100%",
-                      }}
-                    />
-                  </div>
-                  <div className="flex justify-between items-center text-xs text-gray-500 mb-4">
-                    <span>
-                      Avaliações Positivas:{" "}
-                      <strong>
-                        {pacoteSelecionado.reputacao_pct || "100%"}
-                      </strong>
-                    </span>
-                    <span className="text-amber-500">
-                      {"★".repeat(pacoteSelecionado.reputacao_estrelas || 5)}
-                    </span>
-                  </div>
+                  {pacoteSelecionado.reputacao_pct && (
+                    <>
+                      <div className="w-full bg-gray-200 h-2 rounded-full overflow-hidden mb-2">
+                        <div
+                          className="bg-[#FF7E70] h-full rounded-full"
+                          style={{ width: pacoteSelecionado.reputacao_pct }}
+                        />
+                      </div>
+                      <div className="flex justify-between items-center text-xs text-gray-500 mb-4">
+                        <span>Avaliações Positivas: <strong>{pacoteSelecionado.reputacao_pct}</strong></span>
+                        {pacoteSelecionado.reputacao_estrelas && (
+                          <span className="text-amber-500">
+                            {"★".repeat(Number(pacoteSelecionado.reputacao_estrelas))}
+                          </span>
+                        )}
+                      </div>
+                    </>
+                  )}
 
-                  <div className="p-3 rounded-lg bg-[#F8F8F8] border border-gray-200 text-xs text-gray-600">
-                    Organizadora com identidade e histórico validados pelo
-                    ecossistema Vacare Tech.
-                  </div>
+                  {pacoteSelecionado.selo_verificacao_texto && (
+                    <div className="p-3 rounded-lg bg-[#F8F8F8] border border-gray-200 text-xs text-gray-600">
+                      {pacoteSelecionado.selo_verificacao_texto}
+                    </div>
+                  )}
                 </div>
 
                 <button
-                  onClick={() =>
-                    alert(
-                      "Inscrição simulada com sucesso! Vaga pré-reservada no bando."
-                    )
-                  }
+                  onClick={reservarMinhaVaga}
                   className="w-full mt-6 bg-[#FF7E70] hover:bg-[#e5695c] text-white font-bold py-3 rounded-lg transition shadow cursor-pointer"
                 >
                   Reservar minha Vaga
