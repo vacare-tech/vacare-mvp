@@ -16,5 +16,8 @@ export async function registrarAuditoriaAdmin({
     motivo,
     detalhes,
   }]);
-  if (error) throw error;
+  if (error) {
+    console.error('Erro ao inserir log de auditoria:', error);
+    throw error;
+  }
 }

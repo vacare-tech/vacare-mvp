@@ -306,30 +306,6 @@ export default function AdminPage() {
         token = session?.access_token;
       }
 
-      async function carregarAuditoria() {
-        const { data, error } = await supabase
-          .from('admin_audit_logs')
-          .select('*')
-          .order('criado_em', { ascending:false })
-          .limit(50);
-        if (error) {
-          console.error('Erro ao carregar auditoria:', error);
-          setErro('Não foi possível carregar auditoria.');
-          return;
-        }
-        setAuditoria(data || []);
-      }
-
-      async function registrarAuditoriaUI(acao, alvoTipo, alvoId, motivo = null, detalhes = {}) {
-        const {
-          data: { session },
-        } = await supabase.auth.getSession();
-        await fetch('/api/admin/auditoria', {
-          method:'POST',
-          headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${session.access_token}` },
-          body:JSON.stringify({ acao, alvoTipo, alvoId, motivo, detalhes }),
-        });
-      }
       if (!token) throw new Error('Sessão inválida.');
       const response = await fetch('/api/admin/usuarios', {
         headers: {
@@ -344,8 +320,10 @@ export default function AdminPage() {
           );
           return;
         }
+
         throw new Error(data.erro || 'Não foi possível carregar usuários.');
       }
+
       setUsuarios(data.usuarios || []);
       setResumoUsuarios(data.resumo || {
         total: 0,
@@ -359,6 +337,56 @@ export default function AdminPage() {
     } finally {
       setCarregandoUsuarios(false);
     }
+
+  }
+
+  async function carregarAuditoria() {
+    try {
+      const { data:{session} } = await supabase.auth.getSession();
+      const response = await fetch('/api/admin/auditoria', {
+        headers:{ Authorization:`Bearer ${session?.access_token || ''}` },
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.erro || 'Não foi possível carregar auditoria.');
+      setAuditoria(data.logs || []);
+    } catch (error) {
+      console.error('Erro ao carregar auditoria:', error);
+      setErro('Não foi possível carregar auditoria.');
+    }
+  }
+
+  async function registrarAuditoriaUI(acao, alvoTipo, alvoId, motivo = null, detalhes = {}) {
+    const { data:{session} } = await supabase.auth.getSession();
+    const response = await fetch('/api/admin/auditoria', {
+      method:'POST',
+      headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${session?.access_token || ''}` },
+      body:JSON.stringify({ acao, alvoTipo, alvoId, motivo, detalhes }),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.ok) {
+      console.error('Erro ao registrar auditoria:', data.erro || response.status);
+    }
+  }
+
+  async function recarregarExcursoes() {
+    const { data, error } = await supabase
+      .from('excursoes')
+      .select('*')
+      .order('created_at', { ascending:false });
+    if (error) {
+      console.error('Erro ao recarregar excursões:', error);
+      setErro('Não foi possível atualizar a lista de excursões.');
+      return;
+    }
+    setExcursoes(data || []);
+  }
+
+  async function recarregarAposAcao() {
+    await Promise.all([
+      carregarUsuarios(),
+      carregarAuditoria(),
+      recarregarExcursoes(),
+    ]);
   }
 
   const pendentes = organizadores.filter((item) => item.status === 'pendente').length;
@@ -577,6 +605,7 @@ export default function AdminPage() {
     ));
     setUsuarioBanir(null);
     setMotivoBanimento('');
+    await recarregarAposAcao();
   }
 
   async function transferirExcursao() {
@@ -607,6 +636,7 @@ export default function AdminPage() {
     setNovoOrganizadorId('');
     setOrganizadorSelecionado(null);
     setMotivoTransferencia('');
+    await recarregarAposAcao();
   }
 
   async function apagarUsuario() {
@@ -644,6 +674,7 @@ export default function AdminPage() {
       }));
       setUsuarioExcluir(null);
       setConfirmarExcluir('');
+      await recarregarAposAcao();
     } catch (error) {
       setErroUsuarios(error.message);
     } finally {
@@ -671,6 +702,7 @@ export default function AdminPage() {
       'organizador', id, status === 'rejeitado' ? 'Rejeitado pelo painel' : null
     );
     setAcaoEmCurso(null);
+    await recarregarAposAcao();
   }
 
     async function aprovarExcursao(id) {
@@ -703,6 +735,7 @@ export default function AdminPage() {
         await registrarAuditoriaUI('aprovar_excursao', 'excursao', id);
       }
       setAcaoEmCurso(null);
+      await recarregarAposAcao();
     }
 
     async function confirmarFeedback(id) {
@@ -757,6 +790,7 @@ export default function AdminPage() {
         setChipsSelecionados([]);
       }
       setAcaoEmCurso(null);
+      await recarregarAposAcao();
     }
 
     async function encerrarExcursao(id) {
@@ -780,6 +814,7 @@ export default function AdminPage() {
       }
       await registrarAuditoriaUI('encerrar_excursao', 'excursao', id);
       setAcaoEmCurso(null);
+      await recarregarAposAcao();
     }
 
     async function reativarExcursao(id) {
@@ -803,6 +838,7 @@ export default function AdminPage() {
       }
       await registrarAuditoriaUI('reativar_excursao', 'excursao', id);
       setAcaoEmCurso(null);
+      await recarregarAposAcao();
     }
 
   if (loading) {
@@ -1041,21 +1077,18 @@ export default function AdminPage() {
                             <div>
                               <div className="flex flex-wrap gap-2 items-center">
                                 <h2 className="font-extrabold text-lg">{usuario.nome || 'Sem nome'}</h2>
-                                <span className={`text-[10px] font-bold px-2 py-1 rounded-full ${
-                                  usuario.papel === 'organizador'
-                                    ? 'bg-[#FFD0C7] text-[#E35336]'
-                                    : 'bg-gray-100 text-gray-600'
-                                }`}>
-                                  {usuario.papel === 'organizador' ? 'Organizador' : 'Viajante'}
-                                </span>
                                 {usuario.ehAdmin && (
                                   <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-[#324855] text-white">
                                     Admin
                                   </span>
                                 )}
-                                {usuario.statusOrganizador && (
-                                  <span className={`text-[10px] font-bold px-2 py-1 rounded-full ${badgeStatus(usuario.statusOrganizador)}`}>
-                                    {usuario.statusOrganizador}
+                                {!usuario.ehAdmin && (
+                                  <span className={`text-[10px] font-bold px-2 py-1 rounded-full ${
+                                    usuario.papel === 'organizador'
+                                      ? 'bg-[#FFD0C7] text-[#E35336]'
+                                      : 'bg-gray-100 text-gray-600'
+                                  }`}>
+                                    {usuario.papel === 'organizador' ? 'Organizador' : 'Viajante'}
                                   </span>
                                 )}
                                 {usuario.statusConta && (
@@ -1071,11 +1104,23 @@ export default function AdminPage() {
                                     {usuario.statusConta === 'ativa' ? 'Ativa' : usuario.statusConta.charAt(0).toUpperCase() + usuario.statusConta.slice(1)}
                                   </span>
                                 )}
-                                <span className={`text-[10px] font-bold px-2 py-1 rounded-full ${
-                                  usuario.ativo ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-600'
-                                }`}>
-                                  {usuario.ativo ? 'Ativo' : 'Inativo/Banido'}
-                                </span>
+                                {usuario.papel === 'organizador' &&
+                                  usuario.statusOrganizador === 'pendente' && (
+                                  <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-amber-100 text-amber-800">
+                                    Aprovação pendente
+                                  </span>
+                                )}
+                                {usuario.papel === 'organizador' &&
+                                  usuario.statusOrganizador === 'rejeitado' && (
+                                  <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-red-100 text-red-700">
+                                    Cadastro rejeitado
+                                  </span>
+                                )}
+                                {!usuario.email_confirmed_at && (
+                                  <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-gray-100 text-gray-600">
+                                    E-mail não confirmado
+                                  </span>
+                                )}
                               </div>
                               <p className="text-sm text-gray-600 mt-2">{usuario.email || '-'}</p>
                               <p className="text-xs text-gray-500 mt-1">
@@ -1102,6 +1147,19 @@ export default function AdminPage() {
                                         )}
                                 </span>
                               </div>
+                              {(usuario.statusConta === 'suspensa' ||
+                                usuario.statusConta === 'banida') &&
+                                usuario.motivoBloqueio && (
+                                <div className={`rounded-xl p-3 text-xs mt-3 ${
+                                  usuario.statusConta === 'suspensa'
+                                    ? 'bg-amber-50 text-amber-900 border border-amber-200'
+                                    : 'bg-red-50 text-red-800 border border-red-200'
+                                }`}>
+                                  {usuario.statusConta === 'suspensa'
+                                    ? 'Motivo da suspensão'
+                                    : 'Motivo do banimento'}: {usuario.motivoBloqueio}
+                                </div>
+                              )}
                             </div>
                             <div className="flex flex-col gap-2 shrink-0">
                               <button
@@ -1252,14 +1310,27 @@ export default function AdminPage() {
 
         {aba === 'pendencias' && (
           <section className="space-y-4">
-            {excursoes.filter((e) => !e.organizador_id || e.reservas_pausadas).map((item) => (
+            {excursoes.filter((e) => !e.organizador_id || e.reservas_pausadas).map((item) => {
+              const orgAtual = organizadores.find((o) => o.id === item.organizador_id);
+              const usuarioOrg = usuarios.find((u) => u.id === orgAtual?.user_id);
+              const podeRetomar =
+                Boolean(item.organizador_id) &&
+                orgAtual?.status === 'aprovado' &&
+                usuarioOrg?.statusConta === 'ativa';
+              return (
               <article key={item.id} className="bg-white border border-amber-200 rounded-2xl p-5">
                 <h2 className="text-lg font-extrabold">{item.titulo}</h2>
                 <p className="text-xs text-gray-500 mt-1">
                   Status: {item.status || '-'} · Data: {formatarData(item.data_ida)}
                 </p>
                 <p className="text-sm text-amber-900 mt-2">
-                  {item.motivo_pausa || 'Excursão órfã ou reservas pausadas.'}
+                  Motivo da pausa: {item.motivo_pausa || 'Não informado.'}
+                </p>
+                <p className="text-xs text-gray-500 mt-2">
+                  Organizador atual: <strong>{orgAtual?.nome || 'Sem organizador'}</strong>
+                  {orgAtual && (
+                    <> · Conta: <strong>{usuarioOrg?.statusConta || 'status desconhecido'}</strong></>
+                  )}
                 </p>
                 <div className="flex gap-2 mt-4">
                   <button
@@ -1274,7 +1345,7 @@ export default function AdminPage() {
                   >
                     Transferir titularidade
                   </button>
-                  {item.organizador_id && (
+                  {podeRetomar && (
                     <button
                       type="button"
                       onClick={async () => {
@@ -1283,23 +1354,40 @@ export default function AdminPage() {
                         const {
                           data: { session },
                         } = await supabase.auth.getSession();
-                        await fetch(`/api/admin/excursoes/${item.id}/transferir`, {
+                        const response = await fetch(`/api/admin/excursoes/${item.id}/transferir`, {
                           method:'POST',
                           headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${session.access_token}` },
                           body:JSON.stringify({ novoOrganizadorId:org.id, retomar:true, acaoRetomar:true }),
                         });
+                        const data = await response.json();
+                        if (!response.ok || !data.ok) {
+                          setErro(data.erro || 'Não foi possível retomar reservas.');
+                          return;
+                        }
                         setExcursoes((lista) => lista.map((e) =>
                           e.id === item.id ? { ...e, reservas_pausadas:false, motivo_pausa:null } : e
                         ));
+                        await recarregarAposAcao();
                       }}
                       className="px-4 py-2 rounded-lg border border-emerald-300 text-emerald-700 text-xs font-bold"
                     >
                       Retomar reservas
                     </button>
                   )}
+                  {!podeRetomar && item.organizador_id && (
+                    <p className="text-xs text-amber-800">
+                      Para retomar vendas, reative o organizador ou transfira a titularidade.
+                    </p>
+                  )}
+                  {!item.organizador_id && (
+                    <p className="text-xs text-amber-800">
+                      Para retomar vendas, transfira a titularidade para um organizador ativo.
+                    </p>
+                  )}
                 </div>
               </article>
-            ))}
+              );
+            })}
             {excursoes.filter((e) => !e.organizador_id || e.reservas_pausadas).length === 0 && (
               <p className="text-sm text-gray-500">Nenhuma excursão órfã ou pausada.</p>
             )}
@@ -1657,19 +1745,50 @@ export default function AdminPage() {
                 Nenhuma mensagem recebida.
               </p>
             )}
-            {aba === 'auditoria' && (
-              <section className="space-y-3">
-                {auditoria.map((log) => (
-                  <article key={log.id} className="bg-white border border-gray-100 rounded-2xl p-4">
-                    <p className="text-xs text-gray-500">{formatarDataHora(log.criado_em)}</p>
-                    <p className="text-sm font-bold text-[#324855] mt-1">{log.acao} · {log.alvo_tipo} · {log.alvo_id}</p>
-                    {log.motivo && <p className="text-xs text-gray-600 mt-1">Motivo: {log.motivo}</p>}
-                  </article>
-                ))}
-                {auditoria.length === 0 && <p className="text-sm text-gray-500">Nenhum registro de auditoria.</p>}
-              </section>
-            )}
           </section>
+        )}
+
+        {aba === 'auditoria' && (
+           <section className="space-y-3">
+             {auditoria.map((log) => {
+               const labels = {
+                 suspender_conta:'Conta suspensa',
+                 banir_conta:'Conta banida',
+                 reativar_conta:'Conta reativada',
+                 apagar_conta:'Conta apagada',
+                 transferir_excursao:'Excursão transferida',
+                 retomar_reservas:'Reservas retomadas',
+                 aprovar_organizador:'Organizador aprovado',
+                 rejeitar_organizador:'Organizador rejeitado',
+                 aprovar_excursao:'Excursão aprovada',
+                 rejeitar_excursao:'Excursão rejeitada',
+                 solicitar_ajustes_excursao:'Ajustes solicitados',
+               };
+               return (
+                 <article key={log.id} className="bg-white border border-gray-100 rounded-2xl p-4">
+                   <div className="flex flex-wrap items-center gap-2">
+                     <span className="bg-[#324855]/10 text-[#324855] text-[10px] font-bold px-2.5 py-1 rounded-full">
+                       {labels[log.acao] || log.acao}
+                     </span>
+                     <span className="text-xs text-gray-500">{formatarDataHora(log.criado_em)}</span>
+                   </div>
+                   <p className="text-sm font-bold text-[#324855] mt-2">
+                     Executado por: {log.admin_nome || 'Admin'}
+                     {log.admin_email ? ` (${log.admin_email})` : ''}
+                   </p>
+                   <p className="text-xs text-gray-600 mt-1">
+                     Alvo: {log.alvo_nome || log.alvo_id}
+                   </p>
+                   {log.motivo && <p className="text-xs text-gray-600 mt-1">Motivo: {log.motivo}</p>}
+                 </article>
+               );
+             })}
+             {auditoria.length === 0 && (
+               <p className="text-sm text-gray-500 bg-white rounded-2xl p-6 text-center">
+                 Nenhum registro de auditoria ainda.
+               </p>
+             )}
+           </section>
         )}
 
         {usuarioSenha && (
@@ -1815,12 +1934,24 @@ export default function AdminPage() {
             <div className="bg-white rounded-2xl p-6 max-w-md w-full">
               <h2 className="text-xl font-extrabold">{acaoConta === 'reativar' ? 'Reativar conta' : acaoConta === 'suspender' ? 'Suspender conta' : 'Banir conta'}</h2>
               {['suspender','banir'].includes(acaoConta) && (
+                <div>
+                <label className="block text-xs font-bold text-[#324855] mt-4">
+                  {acaoConta === 'suspender'
+                    ? 'Motivo da suspensão'
+                    : 'Motivo do banimento'}
+                </label>
                 <textarea
                   value={motivoBanimento}
                   onChange={(e) => setMotivoBanimento(e.target.value)}
-                  placeholder="Motivo obrigatório"
-                  className="w-full border border-amber-200 rounded-xl p-3 mt-4 text-sm"
+                  placeholder={acaoConta === 'suspender'
+                    ? 'Explique o motivo da suspensão...'
+                    : 'Explique o motivo do banimento...'}
+                  className="w-full border border-amber-200 rounded-xl p-3 mt-1 text-sm"
                 />
+                <p className="text-xs text-gray-500 mt-2">
+                  Este motivo ficará registrado no perfil da conta e no log de auditoria.
+                </p>
+                </div>
               )}
               <div className="flex justify-end gap-2 mt-5">
                 <button type="button" onClick={() => setUsuarioBanir(null)} className="px-4 py-2 border rounded-lg text-xs font-bold">Cancelar</button>

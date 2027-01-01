@@ -24,7 +24,7 @@ export async function POST(request, { params }) {
   if (!excursaoAntes) {
     return NextResponse.json({ ok:false, erro:'Excursão não encontrada.' }, { status:404 });
   }
-  if (novoOrganizadorId === excursaoAntes.organizador_id) {
+  if (!acaoRetomar && novoOrganizadorId === excursaoAntes.organizador_id) {
     return NextResponse.json(
       { ok:false, erro:'Esta excursão já pertence a este organizador.' },
       { status:400 }
@@ -34,6 +34,12 @@ export async function POST(request, { params }) {
     .select('id,status,user_id')
     .eq('id', novoOrganizadorId).maybeSingle();
   if (!org || org.status !== 'aprovado') return NextResponse.json({ ok:false, erro:'Organizador inválido ou não aprovado.' }, { status:400 });
+  if (acaoRetomar && novoOrganizadorId !== excursaoAntes.organizador_id) {
+    return NextResponse.json(
+      { ok:false, erro:'Retomar reservas só pode usar o organizador atual da excursão.' },
+      { status:400 }
+    );
+  }
   const { data: perfil } = await supabaseAdmin.from('perfis').select('status_conta').eq('id', org.user_id).maybeSingle();
   if (!perfil || perfil.status_conta !== 'ativa') {
     return NextResponse.json(
@@ -69,7 +75,7 @@ export async function POST(request, { params }) {
     .in('status_aprovacao', ['aprovado','pendente'])
     .neq('status_pagamento', 'cancelado');
   const ids = [...new Set((passageiros || []).map((p) => p.user_id).filter(Boolean))];
-  if (ids.length) {
+  if (!acaoRetomar && ids.length) {
     await supabaseAdmin.from('notificacoes').insert(ids.map((userId) => ({
       user_id:userId,
       tipo:'transferencia_organizador',
