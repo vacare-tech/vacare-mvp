@@ -10,6 +10,7 @@ import {
   classificarFaixaEtaria,
   extrairNomeRealUsuario,
   formatarCPF,
+  mascararCPF,
   formatarDataBR,
   formatarTelefone,
   limparDigitos,
@@ -41,7 +42,6 @@ function dataLocalIso() {
     hoje.getDate()
   ).padStart(2, '0')}`;
 }
-
 export default function MeusPassageiros() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
@@ -59,6 +59,7 @@ export default function MeusPassageiros() {
   const [modalAberto, setModalAberto] = useState(false);
   const [toast, setToast] = useState(null);
   const [tooltipPcd, setTooltipPcd] = useState(false);
+  const [pcdConsentimento, setPcdConsentimento] = useState(false);
 
   useEffect(() => {
     async function carregar() {
@@ -136,6 +137,7 @@ export default function MeusPassageiros() {
   function abrirNovo() {
     if (!temCpf) return;
     setForm(VAZIO);
+    setPcdConsentimento(false);
     setEditandoId(null);
     setErro('');
     setSucesso('');
@@ -145,6 +147,7 @@ export default function MeusPassageiros() {
   function abrirEdicao(item) {
     if (!temCpf) return;
     setEditandoId(item.id);
+    setPcdConsentimento(Boolean(item.pcd_consentimento_em));
     setForm({
       nome_completo: item.nome_completo || '',
       documento: item.documento || '',
@@ -156,6 +159,7 @@ export default function MeusPassageiros() {
       tipo_documento: item.tipo_documento || 'cpf',
       eh_pcd: Boolean(item.eh_pcd),
       pcd_tipos: item.pcd_tipos || [],
+      pcd_consentimento_em: item.pcd_consentimento_em || '',
     });
     setErro('');
     setSucesso('');
@@ -228,6 +232,10 @@ export default function MeusPassageiros() {
       setErro('Selecione pelo menos um tipo de deficiência para passageiro PcD.');
       return;
     }
+    if (form.eh_pcd && !pcdConsentimento) {
+      setErro('Autorize o uso destas informações de acessibilidade para continuar.');
+      return;
+    }
 
     setSalvando(true);
     try {
@@ -242,6 +250,7 @@ export default function MeusPassageiros() {
         tipo_documento: tipoDocumento,
         eh_pcd: form.eh_pcd,
         pcd_tipos: form.eh_pcd ? form.pcd_tipos : [],
+        pcd_consentimento_em: form.eh_pcd && pcdConsentimento ? new Date().toISOString() : null,
       };
       let data;
       if (editandoId) {
@@ -305,7 +314,7 @@ export default function MeusPassageiros() {
     if (tipo === 'passaporte') {
       return normalizarDocumento(documento, 'passaporte') || 'Não informado';
     }
-    return formatarCPF(documento) || 'Não informado';
+    return mascararCPF(documento) || 'Não informado';
   }
 
   if (loading) {
@@ -472,7 +481,9 @@ export default function MeusPassageiros() {
                     {item.tipo_documento === 'passaporte' ? 'Passaporte' : 'CPF'}
                   </p>
                   <p className="text-sm font-medium text-[#324855] mt-1">
-                    {documentoExibido(item.documento, item.tipo_documento)}
+                    {item.tipo_documento === 'passaporte'
+                      ? documentoExibido(item.documento, item.tipo_documento)
+                      : mascararCPF(item.documento)}
                   </p>
                 </div>
               </div>
@@ -710,6 +721,7 @@ export default function MeusPassageiros() {
                       checked={form.eh_pcd}
                       onChange={(e) => {
                         const ehPcd = e.target.checked;
+                        if (!ehPcd) setPcdConsentimento(false);
                         setForm((prev) => ({
                           ...prev,
                           eh_pcd: ehPcd,
@@ -761,6 +773,15 @@ export default function MeusPassageiros() {
                         {opcao.label}
                       </label>
                     ))}
+                    <label className="flex items-start gap-2 text-xs text-[#324855] pt-2">
+                      <input
+                        type="checkbox"
+                        checked={pcdConsentimento}
+                        onChange={(e) => setPcdConsentimento(e.target.checked)}
+                        className="accent-[#E35336] mt-0.5"
+                      />
+                      Autorizo o uso destas informações de acessibilidade exclusivamente para apoio no embarque e seu compartilhamento apenas com o organizador das excursões reservadas.
+                    </label>
                   </div>
                 )}
               </div>

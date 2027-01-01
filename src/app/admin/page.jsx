@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
@@ -40,6 +40,39 @@ function normalizarBusca(texto) {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .trim();
+}
+
+function pluralizar(qtd, singular, plural) {
+  const quantidade = Number(qtd) || 0;
+  return `${quantidade} ${quantidade === 1 ? singular : plural}`;
+}
+
+function juntarListaNatural(itens) {
+  if (itens.length <= 1) return itens[0] || '';
+  if (itens.length === 2) return `${itens[0]} e ${itens[1]}`;
+  return `${itens.slice(0, -1).join(', ')} e ${itens[itens.length - 1]}`;
+}
+
+function montarResumoHistorico(pendencias) {
+  const itens = [];
+  const excursoes = Number(pendencias?.totalExcursoesHistorico) || 0;
+  const passageiros = Number(pendencias?.totalPassageirosEmExcursoes) || 0;
+  const reservas = Number(pendencias?.totalReservasHistorico) || 0;
+  const espera = Number(pendencias?.entradasListaEspera) || 0;
+  if (excursoes > 0) {
+    itens.push(pluralizar(excursoes, 'excursão no histórico', 'excursões no histórico'));
+  }
+  if (passageiros > 0) {
+    itens.push(pluralizar(passageiros, 'passageiro ativo', 'passageiros ativos'));
+  }
+  if (reservas > 0) {
+    itens.push(pluralizar(reservas, 'reserva no histórico', 'reservas no histórico'));
+  }
+  if (espera > 0) {
+    itens.push(pluralizar(espera, 'entrada na lista de espera', 'entradas na lista de espera'));
+  }
+  if (itens.length === 0) return 'Esta conta possui histórico vinculado.';
+  return `Esta conta possui ${juntarListaNatural(itens)}.`;
 }
 
 function hojeBrasilia() {
@@ -118,6 +151,19 @@ export default function AdminPage() {
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const [salvandoSenha, setSalvandoSenha] = useState(false);
   const [usuarioExcluir, setUsuarioExcluir] = useState(null);
+  const [pendenciasExcluir, setPendenciasExcluir] = useState(null);
+  const [usuarioBanir, setUsuarioBanir] = useState(null);
+  const [acaoConta, setAcaoConta] = useState('banir');
+  const [motivoBanimento, setMotivoBanimento] = useState('');
+  const [transferirExc, setTransferirExc] = useState(null);
+  const [novoOrganizadorId, setNovoOrganizadorId] = useState('');
+  const [retomarVendas, setRetomarVendas] = useState(false);
+  const [motivoTransferencia, setMotivoTransferencia] = useState('');
+  const [buscaOrganizadoresTransferencia, setBuscaOrganizadoresTransferencia] = useState('');
+  const [resultadosOrganizadores, setResultadosOrganizadores] = useState([]);
+  const [organizadorSelecionado, setOrganizadorSelecionado] = useState(null);
+  const [carregandoOrganizadores, setCarregandoOrganizadores] = useState(false);
+  const [erroOrganizadores, setErroOrganizadores] = useState('');
   const [confirmarExcluir, setConfirmarExcluir] = useState('');
   const [filtroOrganizadores, setFiltroOrganizadores] = useState('todos');
   const [buscaOrganizadores, setBuscaOrganizadores] = useState('');
@@ -131,6 +177,59 @@ export default function AdminPage() {
   const [modoFeedback, setModoFeedback] = useState('ajustes');
   const [chipsSelecionados, setChipsSelecionados] = useState([]);
   const [acaoEmCurso, setAcaoEmCurso] = useState(null);
+  const [auditoria, setAuditoria] = useState([]);
+
+  const buscarOrganizadoresTransferencia = useCallback(async (termo) => {
+    if (!transferirExc) return;
+    setCarregandoOrganizadores(true);
+    setErroOrganizadores('');
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      const params = new URLSearchParams();
+      if (termo.trim()) params.set('q', termo.trim());
+      if (transferirExc.organizador_id) {
+        params.set('excluir_id', transferirExc.organizador_id);
+      }
+      const response = await fetch(`/api/admin/organizadores/buscar?${params.toString()}`, {
+        headers:{ Authorization:`Bearer ${session?.access_token || ''}` },
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) {
+        throw new Error(data.erro || 'Não foi possível buscar organizadores.');
+      }
+      setResultadosOrganizadores(data.organizadores || []);
+    } catch (error) {
+      setErroOrganizadores(error.message || 'Não foi possível buscar organizadores.');
+      setResultadosOrganizadores([]);
+    } finally {
+      setCarregandoOrganizadores(false);
+    }
+  }, [transferirExc]);
+
+  useEffect(() => {
+    if (!transferirExc) return;
+    setBuscaOrganizadoresTransferencia('');
+    setOrganizadorSelecionado(null);
+    setNovoOrganizadorId('');
+    setRetomarVendas(false);
+    setMotivoTransferencia('');
+  }, [transferirExc?.id]);
+
+  useEffect(() => {
+    if (!transferirExc) return;
+    const delay = buscaOrganizadoresTransferencia.trim() ? 250 : 0;
+    const timer = setTimeout(
+      () => buscarOrganizadoresTransferencia(buscaOrganizadoresTransferencia),
+      delay
+    );
+    return () => clearTimeout(timer);
+  }, [
+    buscaOrganizadoresTransferencia,
+    transferirExc?.id,
+    buscarOrganizadoresTransferencia,
+  ]);
 
   useEffect(() => {
     async function carregarPainel() {
@@ -205,6 +304,31 @@ export default function AdminPage() {
           data: { session },
         } = await supabase.auth.getSession();
         token = session?.access_token;
+      }
+
+      async function carregarAuditoria() {
+        const { data, error } = await supabase
+          .from('admin_audit_logs')
+          .select('*')
+          .order('criado_em', { ascending:false })
+          .limit(50);
+        if (error) {
+          console.error('Erro ao carregar auditoria:', error);
+          setErro('Não foi possível carregar auditoria.');
+          return;
+        }
+        setAuditoria(data || []);
+      }
+
+      async function registrarAuditoriaUI(acao, alvoTipo, alvoId, motivo = null, detalhes = {}) {
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        await fetch('/api/admin/auditoria', {
+          method:'POST',
+          headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${session.access_token}` },
+          body:JSON.stringify({ acao, alvoTipo, alvoId, motivo, detalhes }),
+        });
       }
       if (!token) throw new Error('Sessão inválida.');
       const response = await fetch('/api/admin/usuarios', {
@@ -417,11 +541,80 @@ export default function AdminPage() {
     }
   }
 
+  async function abrirExcluir(usuario) {
+    setUsuarioExcluir(usuario);
+    setConfirmarExcluir('');
+    setPendenciasExcluir(null);
+    const { data: { session } } = await supabase.auth.getSession();
+    const response = await fetch(`/api/admin/usuarios/${usuario.id}/pendencias`, {
+      headers:{ Authorization:`Bearer ${session.access_token}` },
+    });
+    const data = await response.json();
+    if (response.ok && data.ok) setPendenciasExcluir(data.pendencias);
+  }
+
+  async function banirOuReativar() {
+    if (!usuarioBanir) return;
+    if (['suspender','banir'].includes(acaoConta) && !motivoBanimento.trim()) {
+      setErroUsuarios('Informe o motivo.');
+      return;
+    }
+    const { data: { session } } = await supabase.auth.getSession();
+    const response = await fetch(`/api/admin/usuarios/${usuarioBanir.id}/banir`, {
+      method:'POST',
+      headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${session.access_token}` },
+      body:JSON.stringify({ acao:acaoConta, motivo:motivoBanimento }),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.ok) {
+      setErroUsuarios(data.erro || 'Não foi possível alterar a conta.');
+      return;
+    }
+    setUsuarios((lista) => lista.map((u) =>
+      u.id === usuarioBanir.id
+        ? { ...u, statusConta:acaoConta === 'reativar' ? 'ativa' : acaoConta === 'suspender' ? 'suspensa' : 'banida', motivoBloqueio:acaoConta === 'reativar' ? '' : motivoBanimento }
+        : u
+    ));
+    setUsuarioBanir(null);
+    setMotivoBanimento('');
+  }
+
+  async function transferirExcursao() {
+    if (!transferirExc || !novoOrganizadorId) return;
+    const { data: { session } } = await supabase.auth.getSession();
+    const response = await fetch(`/api/admin/excursoes/${transferirExc.id}/transferir`, {
+      method:'POST',
+      headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${session.access_token}` },
+      body:JSON.stringify({
+        novoOrganizadorId,
+        retomar:retomarVendas,
+        preservarEstadoPausa:!transferirExc.reservas_pausadas,
+        motivo:motivoTransferencia,
+      }),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.ok) {
+      setErro(data.erro || 'Não foi possível transferir.');
+      return;
+    }
+    const pausadaFinal = data.reservas_pausadas;
+    setExcursoes((lista) => lista.map((e) =>
+      e.id === transferirExc.id
+        ? { ...e, organizador_id:novoOrganizadorId, reservas_pausadas:pausadaFinal, motivo_pausa:pausadaFinal ? 'Transferência concluída — decisão manual sobre retomada' : null }
+        : e
+    ));
+    setTransferirExc(null);
+    setNovoOrganizadorId('');
+    setOrganizadorSelecionado(null);
+    setMotivoTransferencia('');
+  }
+
   async function apagarUsuario() {
     if (confirmarExcluir !== 'APAGAR') {
       setErroUsuarios('Digite APAGAR para confirmar.');
       return;
     }
+
     setSalvandoSenha(true);
     setErroUsuarios('');
     try {
@@ -473,6 +666,10 @@ export default function AdminPage() {
         lista.map((item) => (item.id === id ? { ...item, status } : item)),
       );
     }
+    await registrarAuditoriaUI(
+      status === 'aprovado' ? 'aprovar_organizador' : 'rejeitar_organizador',
+      'organizador', id, status === 'rejeitado' ? 'Rejeitado pelo painel' : null
+    );
     setAcaoEmCurso(null);
   }
 
@@ -503,6 +700,7 @@ export default function AdminPage() {
               : item
           )
         );
+        await registrarAuditoriaUI('aprovar_excursao', 'excursao', id);
       }
       setAcaoEmCurso(null);
     }
@@ -550,6 +748,10 @@ export default function AdminPage() {
               : item
           )
         );
+        await registrarAuditoriaUI(
+          modoFeedback === 'ajustes' ? 'solicitar_ajustes_excursao' : 'rejeitar_excursao',
+          'excursao', id, motivo
+        );
         setRejeitandoId(null);
         setMotivoRejeicao('');
         setChipsSelecionados([]);
@@ -576,6 +778,7 @@ export default function AdminPage() {
           )
         );
       }
+      await registrarAuditoriaUI('encerrar_excursao', 'excursao', id);
       setAcaoEmCurso(null);
     }
 
@@ -598,6 +801,7 @@ export default function AdminPage() {
           )
         );
       }
+      await registrarAuditoriaUI('reativar_excursao', 'excursao', id);
       setAcaoEmCurso(null);
     }
 
@@ -641,7 +845,9 @@ export default function AdminPage() {
     ['organizadores', 'Organizadores', pendentes],
     ['usuarios', 'Usuários', resumoUsuarios.total],
     ['excursoes', 'Excursões', excursoes.length],
+    ['pendencias', 'Pendências (Órfãs / Pausadas)', excursoes.filter((e) => !e.organizador_id || e.reservas_pausadas).length],
     ['mensagens', 'Mensagens de contato', mensagens.length],
+    ['auditoria', 'Auditoria', auditoria.length],
   ];
 
   return (
@@ -713,9 +919,10 @@ export default function AdminPage() {
               key={valor}
               onClick={() => {
                 setAba(valor);
-                if (valor === 'usuarios' && usuarios.length === 0 && !carregandoUsuarios) {
+                if ((valor === 'usuarios' || valor === 'pendencias') && usuarios.length === 0 && !carregandoUsuarios) {
                   carregarUsuarios();
                 }
+                if (valor === 'auditoria') carregarAuditoria();
               }}
               className={`px-4 py-3 text-sm font-bold border-b-2 whitespace-nowrap transition ${
                 aba === valor
@@ -851,6 +1058,19 @@ export default function AdminPage() {
                                     {usuario.statusOrganizador}
                                   </span>
                                 )}
+                                {usuario.statusConta && (
+                                  <span className={`text-[10px] font-bold px-2 py-1 rounded-full ${
+                                    usuario.statusConta === 'banida'
+                                      ? 'bg-red-100 text-red-700'
+                                      : usuario.statusConta === 'suspensa'
+                                      ? 'bg-amber-100 text-amber-800'
+                                      : usuario.statusConta === 'encerrada'
+                                      ? 'bg-gray-200 text-gray-700'
+                                      : 'bg-emerald-100 text-emerald-700'
+                                  }`}>
+                                    {usuario.statusConta === 'ativa' ? 'Ativa' : usuario.statusConta.charAt(0).toUpperCase() + usuario.statusConta.slice(1)}
+                                  </span>
+                                )}
                                 <span className={`text-[10px] font-bold px-2 py-1 rounded-full ${
                                   usuario.ativo ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-600'
                                 }`}>
@@ -866,8 +1086,20 @@ export default function AdminPage() {
                                 <span>Último acesso: {formatarDataHora(usuario.last_sign_in_at)}</span>
                                 <span>
                                   {usuario.papel === 'organizador'
-                                    ? `${usuario.quantidadeExcursões} excursão(ões) criada(s)`
-                                    : `${usuario.quantidadeReservas} reserva(s)`}
+                                    ? usuario.quantidadeExcursões === 0
+                                      ? 'Nenhuma excursão criada'
+                                      : pluralizar(
+                                          usuario.quantidadeExcursões,
+                                          'excursão criada',
+                                          'excursões criadas'
+                                        )
+                                    : usuario.quantidadeReservas === 0
+                                      ? 'Nenhuma reserva'
+                                      : pluralizar(
+                                          usuario.quantidadeReservas,
+                                          'reserva',
+                                          'reservas'
+                                        )}
                                 </span>
                               </div>
                             </div>
@@ -888,13 +1120,21 @@ export default function AdminPage() {
                                 type="button"
                                 disabled={bloquearExcluir}
                                 onClick={() => {
-                                  setUsuarioExcluir(usuario);
-                                  setConfirmarExcluir('');
+                                  abrirExcluir(usuario);
                                 }}
                                 className="px-4 py-2 rounded-lg border border-red-200 text-red-700 text-xs font-bold disabled:opacity-40"
                               >
                                 Apagar cadastro
                               </button>
+                              {usuario.statusConta === 'ativa' && (
+                                <>
+                                  <button type="button" disabled={usuario.ehAdmin} onClick={() => { setUsuarioBanir(usuario); setAcaoConta('suspender'); setMotivoBanimento(''); }} className="px-4 py-2 rounded-lg border border-amber-300 text-amber-800 text-xs font-bold disabled:opacity-40">Suspender</button>
+                                  <button type="button" disabled={usuario.ehAdmin} onClick={() => { setUsuarioBanir(usuario); setAcaoConta('banir'); setMotivoBanimento(''); }} className="px-4 py-2 rounded-lg border border-red-300 text-red-700 text-xs font-bold disabled:opacity-40">Banir</button>
+                                </>
+                              )}
+                              {['suspensa','banida','encerrada'].includes(usuario.statusConta) && (
+                                <button type="button" disabled={usuario.ehAdmin} onClick={() => { setUsuarioBanir(usuario); setAcaoConta('reativar'); setMotivoBanimento(''); }} className="px-4 py-2 rounded-lg border border-emerald-300 text-emerald-700 text-xs font-bold disabled:opacity-40">Reativar</button>
+                              )}
                             </div>
                           </div>
                         </article>
@@ -1006,6 +1246,62 @@ export default function AdminPage() {
                 </p>
               )}
             </div>
+            )}
+          </section>
+        )}
+
+        {aba === 'pendencias' && (
+          <section className="space-y-4">
+            {excursoes.filter((e) => !e.organizador_id || e.reservas_pausadas).map((item) => (
+              <article key={item.id} className="bg-white border border-amber-200 rounded-2xl p-5">
+                <h2 className="text-lg font-extrabold">{item.titulo}</h2>
+                <p className="text-xs text-gray-500 mt-1">
+                  Status: {item.status || '-'} · Data: {formatarData(item.data_ida)}
+                </p>
+                <p className="text-sm text-amber-900 mt-2">
+                  {item.motivo_pausa || 'Excursão órfã ou reservas pausadas.'}
+                </p>
+                <div className="flex gap-2 mt-4">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTransferirExc(item);
+                      setNovoOrganizadorId('');
+                      setRetomarVendas(false);
+                      setMotivoTransferencia('');
+                    }}
+                    className="px-4 py-2 rounded-lg bg-[#324855] text-white text-xs font-bold"
+                  >
+                    Transferir titularidade
+                  </button>
+                  {item.organizador_id && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const org = organizadores.find((o) => o.id === item.organizador_id);
+                        if (!org) return;
+                        const {
+                          data: { session },
+                        } = await supabase.auth.getSession();
+                        await fetch(`/api/admin/excursoes/${item.id}/transferir`, {
+                          method:'POST',
+                          headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${session.access_token}` },
+                          body:JSON.stringify({ novoOrganizadorId:org.id, retomar:true, acaoRetomar:true }),
+                        });
+                        setExcursoes((lista) => lista.map((e) =>
+                          e.id === item.id ? { ...e, reservas_pausadas:false, motivo_pausa:null } : e
+                        ));
+                      }}
+                      className="px-4 py-2 rounded-lg border border-emerald-300 text-emerald-700 text-xs font-bold"
+                    >
+                      Retomar reservas
+                    </button>
+                  )}
+                </div>
+              </article>
+            ))}
+            {excursoes.filter((e) => !e.organizador_id || e.reservas_pausadas).length === 0 && (
+              <p className="text-sm text-gray-500">Nenhuma excursão órfã ou pausada.</p>
             )}
           </section>
         )}
@@ -1248,6 +1544,18 @@ export default function AdminPage() {
                       Editar / Gerenciar
                     </Link>
                     <button
+                      type="button"
+                      onClick={() => {
+                        setTransferirExc(item);
+                        setNovoOrganizadorId('');
+                        setRetomarVendas(false);
+                        setMotivoTransferencia('');
+                      }}
+                      className="px-4 py-2 rounded-lg border border-[#324855] text-[#324855] text-xs font-bold text-center"
+                    >
+                      Transferir titularidade
+                    </button>
+                    <button
                       disabled={acaoEmCurso !== null}
                       onClick={() =>
                         item.status === 'encerrada'
@@ -1349,6 +1657,18 @@ export default function AdminPage() {
                 Nenhuma mensagem recebida.
               </p>
             )}
+            {aba === 'auditoria' && (
+              <section className="space-y-3">
+                {auditoria.map((log) => (
+                  <article key={log.id} className="bg-white border border-gray-100 rounded-2xl p-4">
+                    <p className="text-xs text-gray-500">{formatarDataHora(log.criado_em)}</p>
+                    <p className="text-sm font-bold text-[#324855] mt-1">{log.acao} · {log.alvo_tipo} · {log.alvo_id}</p>
+                    {log.motivo && <p className="text-xs text-gray-600 mt-1">Motivo: {log.motivo}</p>}
+                  </article>
+                ))}
+                {auditoria.length === 0 && <p className="text-sm text-gray-500">Nenhum registro de auditoria.</p>}
+              </section>
+            )}
           </section>
         )}
 
@@ -1420,38 +1740,191 @@ export default function AdminPage() {
           <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
             <div className="bg-white rounded-2xl p-6 max-w-md w-full">
               <h2 className="text-xl font-extrabold text-red-700">Apagar cadastro permanentemente</h2>
-              <p className="text-sm text-gray-600 mt-3">
-                Esta ação remove o usuário do Auth e pode remover dados de cadastro vinculados.
-                Excursões vinculadas a organizadores ficam sem organizador, conforme a foreign key existente.
-                Esta ação não pode ser desfeita.
-              </p>
-              <p className="text-sm font-bold mt-4">
-                Digite <strong>APAGAR</strong> para confirmar:
-              </p>
-              <input
-                value={confirmarExcluir}
-                onChange={(e) => setConfirmarExcluir(e.target.value)}
-                className="w-full border border-red-200 rounded-xl px-3 py-3 mt-2 text-sm"
-              />
+              {!pendenciasExcluir ? (
+                <p className="text-sm text-gray-500 mt-4">Carregando histórico e pendências...</p>
+              ) : pendenciasExcluir.possuiHistoricoPassado ||
+                pendenciasExcluir.possuiBloqueioEncerramento ? (
+                <div className="bg-red-50 border border-red-200 rounded-xl p-4 mt-4 text-sm text-red-800">
+                  <h3 className="font-extrabold text-base">Exclusão definitiva bloqueada</h3>
+                  <p className="mt-2">{montarResumoHistorico(pendenciasExcluir)}</p>
+                  <p className="mt-3">
+                    Por segurança e auditoria, contas com excursões ou reservas vinculadas não podem ser apagadas.
+                    Para restringir o acesso, use <strong>Suspender</strong> ou <strong>Banir</strong> na lista de usuários — e, se precisar,
+                    transfira a titularidade das excursões na aba Excursões ou Pendências.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <p className="text-sm text-gray-600 mt-3">
+                    Esta conta não possui excursões nem reservas vinculadas e pode ser removida permanentemente.
+                  </p>
+                  <p className="text-sm font-bold mt-4">
+                    Digite <strong>APAGAR</strong> para confirmar:
+                  </p>
+                  <input
+                    value={confirmarExcluir}
+                    onChange={(e) => setConfirmarExcluir(e.target.value)}
+                    className="w-full border border-red-200 rounded-xl px-3 py-3 mt-2 text-sm"
+                  />
+                </>
+              )}
               <div className="flex justify-end gap-2 mt-5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setUsuarioExcluir(null);
-                    setConfirmarExcluir('');
-                  }}
-                  className="px-4 py-2 rounded-lg border border-gray-200 text-xs font-bold"
-                >
-                  Cancelar
+                {pendenciasExcluir &&
+                  (pendenciasExcluir.possuiHistoricoPassado ||
+                    pendenciasExcluir.possuiBloqueioEncerramento) ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setUsuarioExcluir(null);
+                      setConfirmarExcluir('');
+                    }}
+                    className="px-4 py-2 rounded-lg bg-[#324855] text-white text-xs font-bold"
+                  >
+                    Fechar
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUsuarioExcluir(null);
+                        setConfirmarExcluir('');
+                      }}
+                      className="px-4 py-2 rounded-lg border border-gray-200 text-xs font-bold"
+                    >
+                      Cancelar
+                    </button>
+                    {pendenciasExcluir && (
+                      <button
+                        type="button"
+                        disabled={salvandoSenha || confirmarExcluir !== 'APAGAR'}
+                        onClick={apagarUsuario}
+                        className="px-4 py-2 rounded-lg bg-red-700 text-white text-xs font-bold disabled:opacity-40"
+                      >
+                        {salvandoSenha ? 'Apagando...' : 'Confirmar exclusão'}
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+        {usuarioBanir && (
+          <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl p-6 max-w-md w-full">
+              <h2 className="text-xl font-extrabold">{acaoConta === 'reativar' ? 'Reativar conta' : acaoConta === 'suspender' ? 'Suspender conta' : 'Banir conta'}</h2>
+              {['suspender','banir'].includes(acaoConta) && (
+                <textarea
+                  value={motivoBanimento}
+                  onChange={(e) => setMotivoBanimento(e.target.value)}
+                  placeholder="Motivo obrigatório"
+                  className="w-full border border-amber-200 rounded-xl p-3 mt-4 text-sm"
+                />
+              )}
+              <div className="flex justify-end gap-2 mt-5">
+                <button type="button" onClick={() => setUsuarioBanir(null)} className="px-4 py-2 border rounded-lg text-xs font-bold">Cancelar</button>
+                <button type="button" onClick={banirOuReativar} className="px-4 py-2 bg-red-700 text-white rounded-lg text-xs font-bold">
+                  {acaoConta === 'reativar' ? 'Reativar' : acaoConta === 'suspender' ? 'Confirmar suspensão' : 'Confirmar banimento'}
                 </button>
-                <button
-                  type="button"
-                  disabled={salvandoSenha || confirmarExcluir !== 'APAGAR'}
-                  onClick={apagarUsuario}
-                  className="px-4 py-2 rounded-lg bg-red-700 text-white text-xs font-bold disabled:opacity-40"
-                >
-                  {salvandoSenha ? 'Apagando...' : 'Confirmar exclusão'}
-                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {transferirExc && (
+          <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl p-6 max-w-md w-full">
+              <h2 className="text-xl font-extrabold">Transferir titularidade</h2>
+              <div className="bg-[#F8F8F8] border border-gray-100 rounded-xl p-3 mt-3 text-sm">
+                <p className="font-bold text-[#324855]">{transferirExc.titulo || 'Excursão'}</p>
+                <p className="text-xs text-gray-500 mt-1">
+                  Organizador atual: <strong>{transferirExc.organizador_nome || 'Sem organizador'}</strong>
+                </p>
+              </div>
+              {organizadorSelecionado ? (
+                <div className="border border-[#E35336] bg-[#FFD0C7]/20 rounded-xl p-3 mt-4">
+                  <p className="text-sm font-bold text-[#324855]">{organizadorSelecionado.nome}</p>
+                  <p className="text-xs text-gray-500 mt-1">
+                    {organizadorSelecionado.email || 'E-mail não informado'} • {organizadorSelecionado.cidade || 'Cidade não informada'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOrganizadorSelecionado(null);
+                      setNovoOrganizadorId('');
+                    }}
+                    className="text-xs font-bold text-[#E35336] mt-2"
+                  >
+                    Trocar
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="relative mt-4">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400">
+                      <circle cx="11" cy="11" r="7" />
+                      <path d="m20 20-3.5-3.5" />
+                    </svg>
+                    <input
+                      value={buscaOrganizadoresTransferencia}
+                      onChange={(e) => setBuscaOrganizadoresTransferencia(e.target.value)}
+                      placeholder="Pesquisar organizador por nome, e-mail ou cidade..."
+                      className="w-full border border-gray-300 rounded-xl pl-9 pr-3 py-3 text-sm focus:outline-none focus:border-[#E35336]"
+                    />
+                  </div>
+                  {carregandoOrganizadores && (
+                    <p className="text-xs text-gray-500 mt-2">Buscando organizadores...</p>
+                  )}
+                  {erroOrganizadores && (
+                    <p className="text-xs text-red-600 mt-2">{erroOrganizadores}</p>
+                  )}
+                  {!carregandoOrganizadores && !erroOrganizadores && (
+                    <div className="max-h-56 overflow-y-auto border border-gray-200 rounded-xl mt-3">
+                      {resultadosOrganizadores.map((org) => (
+                        <button
+                          key={org.id}
+                          type="button"
+                          onClick={() => {
+                            setOrganizadorSelecionado(org);
+                            setNovoOrganizadorId(org.id);
+                          }}
+                          className="w-full text-left px-3 py-3 border-b border-gray-100 last:border-b-0 hover:bg-[#FFD0C7]/20"
+                        >
+                          <p className="text-sm font-bold text-[#324855]">{org.nome || 'Sem nome'}</p>
+                          <p className="text-xs text-gray-500 mt-1">
+                            {org.email || 'E-mail não informado'} • {org.cidade || 'Cidade não informada'}
+                          </p>
+                        </button>
+                      ))}
+                      {resultadosOrganizadores.length === 0 && (
+                        <p className="text-sm text-gray-500 p-4 text-center">
+                          {buscaOrganizadoresTransferencia.trim()
+                            ? 'Nenhum organizador aprovado encontrado para essa busca.'
+                            : 'Não há outros organizadores aprovados e ativos disponíveis para transferência.'}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+              {transferirExc.reservas_pausadas && (
+                <label className="flex items-center gap-2 text-sm mt-4">
+                  <input type="checkbox" checked={retomarVendas} onChange={(e) => setRetomarVendas(e.target.checked)} />
+                  Retomar vendas/reservas imediatamente
+                </label>
+              )}
+              <textarea
+                value={motivoTransferencia}
+                onChange={(e) => setMotivoTransferencia(e.target.value)}
+                placeholder="Motivo da transferência (opcional)"
+                className="w-full border rounded-xl p-3 mt-4 text-sm"
+              />
+              <p className="text-xs text-gray-500 mt-3">
+                Passageiros com reserva ativa serão notificados automaticamente sobre a troca do organizador.
+              </p>
+              <div className="flex justify-end gap-2 mt-5">
+                <button type="button" onClick={() => setTransferirExc(null)} className="px-4 py-2 border rounded-lg text-xs font-bold">Cancelar</button>
+                <button type="button" disabled={!novoOrganizadorId} onClick={transferirExcursao} className="px-4 py-2 bg-[#E35336] text-white rounded-lg text-xs font-bold disabled:opacity-40">Confirmar transferência</button>
               </div>
             </div>
           </div>

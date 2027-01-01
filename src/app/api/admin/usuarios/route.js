@@ -31,17 +31,19 @@ export async function GET(request) {
       page += 1;
     }
 
-    const [orgRes, adminsRes, excRes, passRes] = await Promise.all([
+    const [orgRes, adminsRes, excRes, passRes, perfisRes] = await Promise.all([
       supabaseAdmin.from('organizadores').select('*'),
       supabaseAdmin.from('admins').select('user_id'),
       supabaseAdmin.from('excursoes').select('organizador_id'),
       supabaseAdmin.from('excursao_passageiros').select('user_id'),
+      supabaseAdmin.from('perfis').select('id,status_conta,motivo_bloqueio'),
     ]);
 
     if (orgRes.error) throw orgRes.error;
     if (adminsRes.error) throw adminsRes.error;
     if (excRes.error) throw excRes.error;
     if (passRes.error) throw passRes.error;
+    if (perfisRes.error) throw perfisRes.error;
 
     const organizadoresPorUser = new Map(
       (orgRes.data || []).map((item) => [item.user_id, item])
@@ -65,10 +67,12 @@ export async function GET(request) {
         (reservaContagem.get(item.user_id) || 0) + 1
       );
     }
+    const perfisPorUser = new Map((perfisRes.data || []).map((p) => [p.id,p]));
 
     const trintaDiasAtras = Date.now() - 30 * 24 * 60 * 60 * 1000;
     const usuarios = usuariosAuth.map((user) => {
       const organizador = organizadoresPorUser.get(user.id) || null;
+      const perfil = perfisPorUser.get(user.id) || null;
       const ehAdmin = adminsSet.has(user.id);
       const metadata = user.user_metadata || {};
       const nome =
@@ -89,6 +93,8 @@ export async function GET(request) {
           Boolean(user.email_confirmed_at) &&
           !estaBanido(user),
         ehAdmin,
+        statusConta:perfil?.status_conta || 'ativa',
+        motivoBloqueio:perfil?.motivo_bloqueio || '',
         organizador,
         papel: organizador ? 'organizador' : 'viajante',
         statusOrganizador: organizador?.status || null,

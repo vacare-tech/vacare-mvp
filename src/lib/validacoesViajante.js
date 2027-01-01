@@ -51,7 +51,14 @@ export function formatarCPF(valor) {
   if (digitos.length <= 9) {
     return `${digitos.slice(0, 3)}.${digitos.slice(3, 6)}.${digitos.slice(6)}`;
   }
+
   return `${digitos.slice(0, 3)}.${digitos.slice(3, 6)}.${digitos.slice(6, 9)}-${digitos.slice(9)}`;
+}
+
+export function mascararCPF(cpf) {
+  const digitos = limparCPF(cpf);
+  if (digitos.length !== 11) return '';
+  return `${digitos.slice(0, 3)}.***.***-${digitos.slice(9)}`;
 }
 
 export function validarCPF(valor) {

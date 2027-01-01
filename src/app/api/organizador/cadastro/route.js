@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { limparCPF, validarCPF } from '@/lib/validacoesViajante';
+import { verificarCpfBloqueado } from '@/lib/cpfBlocklist';
 
 function emailValido(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -31,6 +32,12 @@ export async function POST(request) {
     if (!validarCPF(cpf)) {
       return NextResponse.json({ ok:false, erro:'Informe um CPF válido com 11 dígitos.' }, { status:400 });
     }
+    if (await verificarCpfBloqueado(cpf)) {
+      return NextResponse.json({
+        ok:false,
+        erro:'Este CPF está impedido de criar novas contas na Vacare.',
+      }, { status:403 });
+    }
     if (!emailValido(email)) {
       return NextResponse.json({ ok:false, erro:'Informe um e-mail válido.' }, { status:400 });
     }
@@ -43,11 +50,17 @@ export async function POST(request) {
 
     const { data: perfilCpf, error: cpfError } = await supabaseAdmin
       .from('perfis')
-      .select('cpf')
+      .select('cpf,status_conta')
       .eq('cpf', cpf)
       .maybeSingle();
     if (cpfError) throw cpfError;
     if (perfilCpf?.cpf) {
+      if (perfilCpf.status_conta === 'banida') {
+        return NextResponse.json({
+          ok:false,
+          erro:'Este CPF está impedido de criar novas contas na Vacare.',
+        }, { status:403 });
+      }
       return NextResponse.json({
         ok:false,
         erro:'Este CPF já está cadastrado em outra conta.',

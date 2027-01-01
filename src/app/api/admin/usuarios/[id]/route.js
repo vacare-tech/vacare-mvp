@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { verificarAdminApi } from '@/lib/verificarAdminApi';
+import { verificarPendenciasConta } from '@/lib/pendenciasConta';
+import { registrarAuditoriaAdmin } from '@/lib/auditoriaAdmin';
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -101,7 +103,13 @@ export async function DELETE(request, { params }) {
       );
     }
 
-    // 1) Se for organizador, impede apagar enquanto houver excursão ativa na vitrine/análise.
+    const pendencias = await verificarPendenciasConta(id);
+    if (pendencias.possuiHistoricoPassado || pendencias.possuiBloqueioEncerramento) {
+      return NextResponse.json({
+        ok:false,
+        erro:'Esta conta possui histórico de excursões ou reservas. Use Suspender/Banir e transfira excursões antes de excluir.',
+      }, { status:400 });
+    }
     const { data: organizador, error: orgError } = await supabaseAdmin
       .from('organizadores')
       .select('id')
@@ -110,6 +118,10 @@ export async function DELETE(request, { params }) {
     if (orgError) throw orgError;
 
     if (organizador) {
+      await supabaseAdmin.from('excursoes').update({
+        reservas_pausadas:true,
+        motivo_pausa:'Conta do organizador removida — aguardando definição da plataforma',
+      }).eq('organizador_id', organizador.id).in('status', ['publicada','em_analise','ajustes_solicitados']);
       const { count: ativasCount, error: ativasError } = await supabaseAdmin
         .from('excursoes')
         .select('id', { count: 'exact', head: true })
@@ -117,15 +129,7 @@ export async function DELETE(request, { params }) {
         .in('status', ['publicada', 'em_analise', 'ajustes_solicitados']);
       if (ativasError) throw ativasError;
 
-      if ((ativasCount || 0) > 0) {
-        return NextResponse.json(
-          {
-            ok: false,
-            erro: `Este organizador possui ${ativasCount} excursão(ões) ativa(s) ou em análise. Encerre-as na aba Excursões antes de apagar o cadastro.`,
-          },
-          { status: 400 }
-        );
-      }
+      // A exclusão continua, mas excursões ativas serão pausadas automaticamente.
     }
 
     // 2) Desvincula reservas antigas (mantendo o histórico financeiro do organizador) e limpa fila de espera.
@@ -172,6 +176,13 @@ export async function DELETE(request, { params }) {
       throw deleteAuthError;
     }
 
+    await registrarAuditoriaAdmin({
+      adminId:verificacao.adminUser.id,
+      acao:'apagar_conta',
+      alvoTipo:'usuario',
+      alvoId:id,
+      detalhes:{ contaLimpa:true },
+    });
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error('Erro ao apagar usuário:', error);

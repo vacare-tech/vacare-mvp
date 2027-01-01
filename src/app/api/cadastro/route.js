@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { limparCPF, validarCPF, limparDigitos } from '@/lib/validacoesViajante';
+import { verificarCpfBloqueado } from '@/lib/cpfBlocklist';
 
 function emailValido(email) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -28,6 +29,12 @@ export async function POST(request) {
     if (!validarCPF(cpfLimpo)) {
       return NextResponse.json({ ok:false, erro:'Informe um CPF válido com 11 dígitos.' }, { status:400 });
     }
+    if (await verificarCpfBloqueado(cpfLimpo)) {
+      return NextResponse.json({
+        ok:false,
+        erro:'Este CPF está impedido de criar novas contas na Vacare.',
+      }, { status:403 });
+    }
     if (!/^[0-9]{10,11}$/.test(telefoneLimpo)) {
       return NextResponse.json({ ok:false, erro:'Telefone deve ter 10 ou 11 dígitos.' }, { status:400 });
     }
@@ -40,7 +47,7 @@ export async function POST(request) {
 
     const { data: perfilCpf, error: cpfError } = await supabaseAdmin
       .from('perfis')
-      .select('cpf')
+      .select('cpf,status_conta')
       .eq('cpf', cpfLimpo)
       .maybeSingle();
     if (cpfError) throw cpfError;
@@ -63,6 +70,12 @@ export async function POST(request) {
     }
 
     const cpfExiste = Boolean(perfilCpf?.cpf);
+    if (perfilCpf?.status_conta === 'banida') {
+      return NextResponse.json({
+        ok:false,
+        erro:'Este CPF está impedido de criar novas contas na Vacare.',
+      }, { status:403 });
+    }
     if (emailExiste && cpfExiste) {
       return NextResponse.json({
         ok:false,

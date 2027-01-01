@@ -487,6 +487,8 @@ export default function PublicaExcursaoDetalhes() {
     Boolean(sessao?.user) &&
     vagasLivres > 0 &&
     (!temReservaAtiva || mostrarFormulario);
+  const reservasPausadas =
+    !excursao.organizador_id || excursao.reservas_pausadas;
   const privadoNaoVerificado =
     excursao.visibilidade === 'link' || !excursao.verificada;
 
@@ -495,6 +497,12 @@ export default function PublicaExcursaoDetalhes() {
       <Navbar />
       <main className="max-w-5xl mx-auto px-4 py-10">
         <Link href="/" className="text-xs font-bold text-gray-500">← Voltar para a vitrine</Link>
+
+        {reservasPausadas && (
+          <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mt-5 text-sm text-amber-900">
+            As reservas para esta excursão estão temporariamente pausadas pela equipe Vacare.
+          </div>
+        )}
 
         {privadoNaoVerificado && (
           <div className="bg-amber-50 border border-amber-300 rounded-2xl p-5 mt-6">
@@ -629,7 +637,7 @@ export default function PublicaExcursaoDetalhes() {
                 </section>
               )}
 
-              {temReservaAtiva && vagasLivres > 0 && !mostrarFormulario && (
+              {temReservaAtiva && vagasLivres > 0 && !mostrarFormulario && !reservasPausadas && (
                 <button
                   type="button"
                   onClick={() => setMostrarFormulario(true)}
@@ -639,7 +647,7 @@ export default function PublicaExcursaoDetalhes() {
                 </button>
               )}
 
-              {podeReservarMais && (!temReservaAtiva || mostrarFormulario) && (
+              {podeReservarMais && !reservasPausadas && (!temReservaAtiva || mostrarFormulario) && (
                 !temCpf ? (
                   <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mt-5">
                     <p className="text-sm font-bold text-amber-900">Complete seu cadastro informando o CPF para reservar.</p>
@@ -795,7 +803,7 @@ export default function PublicaExcursaoDetalhes() {
                 </Link>
               )}
 
-              {!temReservaAtiva && vagasLivres === 0 && !estaCancelada && (
+              {!temReservaAtiva && vagasLivres === 0 && !estaCancelada && !reservasPausadas && (
                 <div className="mt-5">
                   {esperaEntrada ? (
                     <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">

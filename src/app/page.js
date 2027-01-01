@@ -77,6 +77,7 @@ export default function Home() {
   const [pacoteSelecionado, setPacoteSelecionado] = useState(null);
   const [pacotes, setPacotes] = useState(PACOTES_FALLBACK);
   const [loading, setLoading] = useState(true);
+  const [contaEncerrada, setContaEncerrada] = useState(false);
 
   useEffect(() => {
     async function fetchExcursoes() {
@@ -87,6 +88,8 @@ export default function Home() {
           .eq("status", "publicada")
           .eq("visibilidade", "publica")
           .eq("verificada", true)
+          .not("organizador_id", "is", null)
+          .eq("reservas_pausadas", false)
           .order("data_ida", { ascending: true });
 
         if (!error && data && data.length > 0) {
@@ -146,6 +149,10 @@ export default function Home() {
     fetchExcursoes();
   }, []);
 
+  useEffect(() => {
+    setContaEncerrada(new URLSearchParams(window.location.search).get('conta_encerrada') === '1');
+  }, []);
+
   const pacotesFiltrados = pacotes.filter((p) => {
     const matchOrigem = origem
       ? (p.embarque || "").toLowerCase().includes(origem.toLowerCase())
@@ -160,6 +167,12 @@ export default function Home() {
   return (
     <div className="min-h-screen flex flex-col bg-[#F8F8F8] text-[#324855]">
       <Navbar />
+
+      {contaEncerrada && (
+        <div className="bg-emerald-50 border-b border-emerald-200 text-emerald-800 text-sm text-center py-3">
+          Sua conta foi encerrada com sucesso.
+        </div>
+      )}
 
       {/* Hero / Caixa de Busca */}
       <section className="bg-gradient-to-br from-[#fdfbf7] to-[#f9f1e6] py-10 border-b-4 border-[#E35336]">
