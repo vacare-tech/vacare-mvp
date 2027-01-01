@@ -12,6 +12,7 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const rawNext = searchParams.get("next");
   const nextUrl = rawNext && rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/";
+  const verificado = searchParams.get("verificado") === "1";
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -56,6 +57,12 @@ function LoginForm() {
           Acesse sua conta para explorar e reservar suas viagens.
         </p>
       </div>
+
+      {verificado && (
+        <div className="mb-6 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-sm">
+          E-mail confirmado! Faça login para acessar sua conta.
+        </div>
+      )}
 
       {error && (
         <div className="mb-6 p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm">

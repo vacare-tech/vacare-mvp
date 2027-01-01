@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import { supabase } from '@/lib/supabase';
 import { buscarEstadoCpf } from '@/lib/cpfUsuario';
+import { formatarTelefone } from '@/lib/validacoesViajante';
 
 function formatarMoeda(valor) {
   return Number(valor || 0).toLocaleString('pt-BR', {
@@ -59,7 +60,7 @@ export default function PainelOrganizador() {
 
         const { data: orgData, error: orgError } = await supabase
           .from('organizadores')
-          .select('id, user_id, nome, cidade, status')
+          .select('*')
           .eq('user_id', session.user.id)
           .maybeSingle();
 
@@ -182,14 +183,14 @@ export default function PainelOrganizador() {
         <main className="max-w-lg mx-auto px-4 py-16">
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-8 text-center">
             <span className="inline-block bg-amber-100 text-amber-800 text-xs font-bold uppercase tracking-wider px-3 py-1 rounded-full mb-4">
-              Cadastro em análise
+              Pendente de aprovação
             </span>
             <h1 className="text-2xl font-extrabold text-[#324855] mb-3">
-              Recebemos sua solicitação!
+              Seu cadastro de organizador está em análise
             </h1>
             <p className="text-sm text-gray-600 leading-relaxed mb-6">
-              Nossa equipe está analisando seu perfil de organizador. Assim que for aprovado,
-              você poderá criar e gerenciar suas excursões por aqui.
+              Sua conta já está ativa! Nossa equipe está verificando seus dados de organizador.
+              Assim que aprovado, você poderá criar e publicar suas excursões por aqui.
             </p>
             <div className="bg-[#F8F8F8] rounded-xl p-4 text-left text-sm space-y-1 mb-6 border border-gray-100">
               <p>
@@ -202,13 +203,32 @@ export default function PainelOrganizador() {
                   <strong className="text-[#324855]">{org.cidade}</strong>
                 </p>
               )}
+              {org.email && (
+                <p>
+                  <span className="text-gray-500">E-mail:</span>{' '}
+                  <strong className="text-[#324855]">{org.email}</strong>
+                </p>
+              )}
+              {org.whatsapp && (
+                <p>
+                  <span className="text-gray-500">WhatsApp:</span>{' '}
+                  <strong className="text-[#324855]">{formatarTelefone(org.whatsapp)}</strong>
+                </p>
+              )}
+              {org.experiencia && (
+                <p>
+                  <span className="text-gray-500">Experiência:</span>{' '}
+                  <strong className="text-[#324855]">{org.experiencia}</strong>
+                </p>
+              )}
             </div>
-            <Link
-              href="/"
-              className="inline-block bg-[#324855] hover:bg-[#E35336] text-white text-sm font-bold px-6 py-3 rounded-xl transition"
+            <button
+              type="button"
+              disabled
+              className="inline-block bg-gray-200 text-gray-500 text-sm font-bold px-6 py-3 rounded-xl cursor-not-allowed"
             >
-              Voltar para a página inicial
-            </Link>
+              + Nova excursão — aguardando aprovação
+            </button>
           </div>
         </main>
       </div>
@@ -228,22 +248,33 @@ export default function PainelOrganizador() {
               Não foi possível aprovar seu cadastro
             </h1>
             <p className="text-sm text-gray-600 leading-relaxed mb-6">
-              Se quiser entender o motivo ou enviar informações adicionais sobre suas excursões,
-              fale com a equipe da Vacare.
+              {org.motivo_rejeicao || 'Se quiser entender o motivo ou enviar informações adicionais sobre suas excursões, fale com a equipe da Vacare.'}
             </p>
             <div className="flex flex-col sm:flex-row gap-3 justify-center">
               <Link
                 href="/contato"
                 className="bg-[#E35336] hover:bg-[#c84126] text-white text-sm font-bold px-6 py-3 rounded-xl transition"
               >
-                Falar com a equipe
+                Corrigir dados com a equipe
               </Link>
-              <Link
-                href="/"
-                className="border border-gray-200 hover:bg-gray-50 text-[#324855] text-sm font-bold px-6 py-3 rounded-xl transition"
+              <button
+                type="button"
+                onClick={async () => {
+                  const { error } = await supabase
+                    .from('organizadores')
+                    .update({ status:'pendente' })
+                    .eq('id', org.id);
+                  if (error) {
+                    console.error('Erro ao reenviar solicitação:', error);
+                    setErro('Não foi possível reenviar a solicitação.');
+                    return;
+                  }
+                  setOrg((prev) => ({ ...prev, status:'pendente', motivo_rejeicao:null }));
+                }}
+                className="border border-[#324855] hover:bg-[#324855] hover:text-white text-[#324855] text-sm font-bold px-6 py-3 rounded-xl transition"
               >
-                Voltar à home
-              </Link>
+                Reenviar solicitação
+              </button>
             </div>
           </div>
         </main>

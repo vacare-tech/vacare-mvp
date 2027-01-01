@@ -2,11 +2,20 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import { supabase } from '@/lib/supabase';
 import { buscarEstadoCpf } from '@/lib/cpfUsuario';
+import {
+  formatarCPF,
+  formatarTelefone,
+  limparDigitos,
+  telefoneValido,
+  validarCPF,
+} from '@/lib/validacoesViajante';
 
 export default function Organizador() {
+  const router = useRouter();
   const [mostrarForm, setMostrarForm] = useState(false);
   const [user, setUser] = useState(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -22,10 +31,15 @@ export default function Organizador() {
   const [experiencia, setExperiencia] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [mostrarSenha, setMostrarSenha] = useState(false);
+  const [mostrarConfirmacao, setMostrarConfirmacao] = useState(false);
 
-  const [enviado, setEnviado] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [cpf, setCpf] = useState('');
+  const [verificacaoEmail, setVerificacaoEmail] = useState('');
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const [resendFeedback, setResendFeedback] = useState('');
 
   useEffect(() => {
     async function checkUserAndOrganizer() {
@@ -36,6 +50,11 @@ export default function Organizador() {
         if (currentUser) {
           if (currentUser.email) setEmail(currentUser.email);
           if (currentUser.user_metadata?.full_name) setNome(currentUser.user_metadata.full_name);
+          const telefoneMetadata =
+            currentUser.user_metadata?.phone ||
+            currentUser.user_metadata?.whatsapp ||
+            '';
+          setWhatsapp(formatarTelefone(telefoneMetadata));
           const { data: adminData } = await supabase.rpc('is_admin');
           const admin = Boolean(adminData);
           setIsAdmin(admin);
@@ -47,6 +66,14 @@ export default function Organizador() {
             );
             setTemCpf(estadoCpf.temCpf);
           }
+          const { data: perfilContato } = await supabase
+            .from('perfis')
+            .select('whatsapp')
+            .eq('id', currentUser.id)
+            .maybeSingle();
+          if (perfilContato?.whatsapp) {
+            setWhatsapp(formatarTelefone(perfilContato.whatsapp));
+          }
 
           // Check if user already has a row in organizadores
           const { data: orgData, error: orgError } = await supabase
@@ -56,7 +83,8 @@ export default function Organizador() {
             .maybeSingle();
 
           if (orgData) {
-            setOrganizadorRecord(orgData);
+            router.replace('/organizador/painel');
+            return;
           }
         }
       } catch (err) {
@@ -66,12 +94,27 @@ export default function Organizador() {
       }
     }
     checkUserAndOrganizer();
-  }, []);
+  }, [router]);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setTimeout(() => setResendCooldown((v) => v - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!nome || !email || !whatsapp) {
       setErrorMsg('Por favor, preencha os campos obrigatórios.');
+      return;
+    }
+    if (!user && !validarCPF(cpf)) {
+      setErrorMsg('Informe um CPF válido com 11 dígitos.');
+      return;
+    }
+    const telefoneLimpo = limparDigitos(whatsapp);
+    if (!telefoneValido(telefoneLimpo)) {
+      setErrorMsg('WhatsApp deve ter 10 ou 11 dígitos.');
       return;
     }
 
@@ -90,28 +133,28 @@ export default function Organizador() {
     setErrorMsg('');
 
     try {
-      // 1. When user is NOT logged in: call signUp only (trigger handles insert)
+      // Usuário deslogado: API servidor cria conta, perfil e solicitação pendente.
       if (!user) {
-        const { error: authError } = await supabase.auth.signUp({
-          email,
-          password,
-          options: {
-            data: {
-              full_name: nome.trim(),
-              cadastro_organizador: "true",
-              whatsapp,
-              cidade,
-              experiencia,
-            },
-          },
+        const response = await fetch('/api/organizador/cadastro', {
+          method:'POST',
+          headers:{ 'Content-Type':'application/json' },
+          body:JSON.stringify({
+            nome:nome.trim(),
+            cpf:cpf.replace(/\D/g,''),
+            email,
+            senha:password,
+            telefone:telefoneLimpo,
+            cidade,
+            experiencia,
+            emailRedirectTo:`${window.location.origin}/login?verificado=1&next=/organizador/painel`,
+          }),
         });
-
-        if (authError) {
-          console.error('Auth signUp error:', authError.message);
+        const data = await response.json();
+        if (!response.ok || !data.ok) {
+          setErrorMsg(data.erro || 'Não foi possível concluir o cadastro.');
+          return;
         }
-
-        // Maintain neutral success message (without revealing if email exists)
-        setEnviado(true);
+        setVerificacaoEmail(data.email || email);
       } else {
         // 2. When user IS logged in: insert into organizadores table
         const { data: insertedOrg, error: dbError } = await supabase.from('organizadores').insert([
@@ -119,7 +162,7 @@ export default function Organizador() {
             user_id: user.id,
             nome: nome.trim(),
             email: user.email || email,
-            whatsapp,
+            whatsapp:telefoneLimpo,
             cidade,
             experiencia,
             status: 'pendente',
@@ -135,7 +178,7 @@ export default function Organizador() {
           } else {
             setOrganizadorRecord({ status: 'pendente', nome: nome.trim() });
           }
-          setEnviado(true);
+          router.push('/organizador/painel');
         }
       }
     } catch (err) {
@@ -147,6 +190,23 @@ export default function Organizador() {
   };
 
   const displayName = user?.user_metadata?.full_name || user?.email || "Usuário Conectado";
+  const emailRedirectTo = `${typeof window !== 'undefined' ? window.location.origin : ''}/login?verificado=1&next=/organizador/painel`;
+
+  async function reenviarConfirmacao() {
+    if (resendCooldown > 0 || !verificacaoEmail) return;
+    setResendFeedback('');
+    const { error } = await supabase.auth.resend({
+      type:'signup',
+      email:verificacaoEmail,
+      options:{ emailRedirectTo },
+    });
+    if (error) {
+      setResendFeedback('Não foi possível reenviar. Aguarde e tente novamente.');
+      return;
+    }
+    setResendFeedback('E-mail reenviado. Confira também a caixa de spam.');
+    setResendCooldown(60);
+  }
 
   return (
     <div className="min-h-screen bg-[#f7fafc] font-sans text-[#324855]">
@@ -211,31 +271,34 @@ export default function Organizador() {
                 </Link>
               </div>
             </div>
-          ) : enviado ? (
-            <div className="p-6 bg-green-50 border border-green-200 rounded-2xl text-center">
-              <h3 className="text-2xl font-bold text-green-800 mb-2">Solicitação Enviada com Sucesso!</h3>
-              <p className="text-sm text-green-700 mb-6 leading-relaxed">
-                Obrigada, <strong>{nome}</strong>! Seus dados foram enviados. {!user && "Caso tenha criado uma nova conta, verifique sua caixa de entrada para confirmar seu e-mail. "}Seu perfil de organizadora ficará pendente de verificação manual antes de publicar viagens.
+          ) : verificacaoEmail ? (
+            <div className="p-6 bg-white border border-[#FFD0C7] rounded-2xl text-center">
+              <h3 className="text-2xl font-bold text-[#324855] mb-3">
+                Confirme seu e-mail para ativar sua conta
+              </h3>
+              <p className="text-sm text-gray-600 leading-relaxed">
+                Enviamos um link de confirmação para <strong>{verificacaoEmail}</strong>. Clique no link na sua caixa de entrada (ou spam) para ativar sua conta e entrar no seu painel de organizador.
               </p>
-              <button
-                onClick={() => {
-                  setEnviado(false);
-                  setMostrarForm(false);
-                  if (!user) {
-                    setNome('');
-                    setEmail('');
-                    setWhatsapp('');
-                    setCidade('');
-                    setExperiencia('');
-                    setPassword('');
-                    setConfirmPassword('');
-                  }
-                  setErrorMsg('');
-                }}
-                className="bg-[#E35336] text-white px-6 py-2.5 rounded-full font-bold text-sm hover:bg-[#c84126] transition cursor-pointer"
-              >
-                Voltar ao Início
-              </button>
+              <p className="text-xs text-gray-500 mt-4">
+                Assim que você confirmar seu e-mail e fizer login, poderá acompanhar o status da sua aprovação como organizador diretamente no seu painel.
+              </p>
+              <div className="flex flex-col sm:flex-row gap-3 justify-center mt-6">
+                <Link
+                  href="/login?next=/organizador/painel"
+                  className="bg-[#E35336] hover:bg-[#c84126] text-white font-bold text-sm px-5 py-3 rounded-xl"
+                >
+                  Já confirmei, ir para o login
+                </Link>
+                <button
+                  type="button"
+                  onClick={reenviarConfirmacao}
+                  disabled={resendCooldown > 0}
+                  className="border border-[#324855] text-[#324855] hover:bg-[#324855] hover:text-white disabled:opacity-50 font-bold text-sm px-5 py-3 rounded-xl"
+                >
+                  {resendCooldown > 0 ? `Reenviar em ${resendCooldown}s` : 'Reenviar e-mail de confirmação'}
+                </button>
+              </div>
+              {resendFeedback && <p className="text-xs font-bold text-emerald-700 mt-4">{resendFeedback}</p>}
             </div>
           ) : !mostrarForm ? (
             <button 
@@ -284,7 +347,7 @@ export default function Organizador() {
                   value={nome}
                   onChange={(e) => setNome(e.target.value)}
                   placeholder="Ex: Luana Lage"
-                  className="w-full border border-gray-300 rounded-lg px-3.5 py-3 text-sm focus:outline-none focus:border-[#E35336]"
+                  className="w-full border border-gray-300 rounded-lg px-3.5 py-3 pr-12 text-sm focus:outline-none focus:border-[#E35336]"
                 />
               </div>
 
@@ -304,9 +367,23 @@ export default function Organizador() {
               {!user && (
                 <>
                   <div>
-                    <label className="block text-xs font-bold text-gray-600 mb-1">Senha (mínimo 8 caracteres) *</label>
+                    <label className="block text-xs font-bold text-gray-600 mb-1">CPF *</label>
                     <input
-                      type="password"
+                      type="text"
+                      required
+                      inputMode="numeric"
+                      maxLength={14}
+                      value={cpf}
+                      onChange={(e) => setCpf(formatarCPF(e.target.value))}
+                      placeholder="000.000.000-00"
+                      className="w-full border border-gray-300 rounded-lg px-3.5 py-3 pr-12 text-sm focus:outline-none focus:border-[#E35336]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 mb-1">Senha (mínimo 8 caracteres) *</label>
+                    <div className="relative">
+                    <input
+                      type={mostrarSenha ? 'text' : 'password'}
                       required
                       minLength={8}
                       value={password}
@@ -314,12 +391,22 @@ export default function Organizador() {
                       placeholder="••••••••"
                       className="w-full border border-gray-300 rounded-lg px-3.5 py-3 text-sm focus:outline-none focus:border-[#E35336]"
                     />
+                    <button
+                      type="button"
+                      aria-label={mostrarSenha ? 'Ocultar senha' : 'Mostrar senha'}
+                      onClick={() => setMostrarSenha((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#E35336]"
+                    >
+                      {mostrarSenha ? '◉' : '◎'}
+                    </button>
+                    </div>
                   </div>
 
                   <div>
                     <label className="block text-xs font-bold text-gray-600 mb-1">Confirmar Senha *</label>
+                    <div className="relative">
                     <input
-                      type="password"
+                      type={mostrarConfirmacao ? 'text' : 'password'}
                       required
                       minLength={8}
                       value={confirmPassword}
@@ -327,6 +414,15 @@ export default function Organizador() {
                       placeholder="••••••••"
                       className="w-full border border-gray-300 rounded-lg px-3.5 py-3 text-sm focus:outline-none focus:border-[#E35336]"
                     />
+                    <button
+                      type="button"
+                      aria-label={mostrarConfirmacao ? 'Ocultar senha' : 'Mostrar senha'}
+                      onClick={() => setMostrarConfirmacao((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#E35336]"
+                    >
+                      {mostrarConfirmacao ? '◉' : '◎'}
+                    </button>
+                    </div>
                   </div>
 
                   <div className="text-xs text-gray-500 pt-1">
@@ -344,8 +440,10 @@ export default function Organizador() {
                   type="text"
                   required
                   value={whatsapp}
-                  onChange={(e) => setWhatsapp(e.target.value)}
-                  placeholder="(31) 99999-9999"
+                  onChange={(e) => setWhatsapp(formatarTelefone(e.target.value))}
+                  inputMode="tel"
+                  maxLength={15}
+                  placeholder="(00) 00000-0000"
                   className="w-full border border-gray-300 rounded-lg px-3.5 py-3 text-sm focus:outline-none focus:border-[#E35336]"
                 />
               </div>

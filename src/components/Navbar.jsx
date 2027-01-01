@@ -227,14 +227,16 @@ export default function Navbar() {
                           </>
                         ) : (
                           <Link
-                            href="/organizador"
+                            href="/organizador/painel"
                             onClick={() => setDropdownOpen(false)}
                             className="flex items-center gap-3 px-4 py-2.5 text-sm font-semibold text-[#324855] hover:bg-gray-50 transition"
                           >
                             <span className="text-[#E35336]">📝</span>
                             {orgRecord.status === 'pendente'
-                              ? 'Cadastro de organizador pendente'
-                              : `Cadastro de organizador: ${orgRecord.status || 'sem status'}`}
+                              ? 'Painel — cadastro pendente'
+                              : orgRecord.status === 'rejeitado'
+                              ? 'Painel — cadastro rejeitado'
+                              : `Painel — cadastro: ${orgRecord.status || 'sem status'}`}
                           </Link>
                         )}
                       </>
