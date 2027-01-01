@@ -7,6 +7,7 @@ import Navbar from '@/components/Navbar';
 import AbaPassageiros from '@/components/AbaPassageiros';
 import SeletorCidade from '@/components/SeletorCidade';
 import { supabase } from '@/lib/supabase';
+import { buscarEstadoCpf } from '@/lib/cpfUsuario';
 import {
   calcularCustoTotal,
   calcularResumoFinanceiro,
@@ -218,13 +219,13 @@ export default function CockpitExcursao() {
         const { data: isAdmin, error: adminError } = await supabase.rpc('is_admin');
         if (adminError) throw adminError;
         if (!isAdmin) {
-          const { data: perfilCpf } = await supabase
-            .from('perfis')
-            .select('cpf')
-            .eq('id', session.user.id)
-            .maybeSingle();
-          setTemCpf(Boolean(perfilCpf?.cpf));
-          if (!perfilCpf?.cpf) {
+          const estadoCpf = await buscarEstadoCpf(
+            supabase,
+            session.user.id,
+            session.user.user_metadata?.cpf
+          );
+          setTemCpf(estadoCpf.temCpf);
+          if (!estadoCpf.temCpf) {
             setErroGeral('Complete seu cadastro informando o CPF antes de gerenciar excursões.');
             setLoading(false);
             return;

@@ -5,12 +5,15 @@ import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import { supabase } from '@/lib/supabase';
+import { buscarEstadoCpf } from '@/lib/cpfUsuario';
 import {
   extrairNomeRealUsuario,
   formatarTelefoneBR,
   limparDigitos,
   nomeCompletoValido,
+  normalizarDocumento,
   telefoneValido,
+  validarCPF,
 } from '@/lib/validacoesViajante';
 
 function formatarMoeda(valor) {
@@ -44,6 +47,8 @@ function passageiroVazio() {
     contato_emergencia_telefone: '',
     salvar: false,
     origem_selecao: '',
+    nacionalidade: '',
+    tipo_documento: '',
   };
 }
 
@@ -116,12 +121,12 @@ export default function PublicaExcursaoDetalhes() {
         setExcursao(exc);
 
         if (session?.user) {
-          const { data: perfilCpf } = await supabase
-            .from('perfis')
-            .select('cpf')
-            .eq('id', session.user.id)
-            .maybeSingle();
-          setTemCpf(Boolean(perfilCpf?.cpf));
+          const estadoCpf = await buscarEstadoCpf(
+            supabase,
+            session.user.id,
+            session.user.user_metadata?.cpf
+          );
+          setTemCpf(estadoCpf.temCpf);
           let nome = extrairNomeRealUsuario(session.user);
           const { data: perfil } = await supabase
             .from('perfis')
@@ -215,6 +220,8 @@ export default function PublicaExcursaoDetalhes() {
                 salvo.contato_emergencia_telefone
               ),
               origem_selecao: valor,
+              nacionalidade: salvo.nacionalidade || 'brasileiro',
+              tipo_documento: salvo.tipo_documento || 'cpf',
             }
           : item
       )
@@ -237,7 +244,7 @@ export default function PublicaExcursaoDetalhes() {
         return;
       }
       if (!p.documento.trim()) {
-        setErroReserva('Documento RG/CPF é obrigatório para todos os passageiros.');
+        setErroReserva('Documento é obrigatório para todos os passageiros.');
         return;
       }
       if (!telefoneValido(p.whatsapp)) {
@@ -289,15 +296,25 @@ export default function PublicaExcursaoDetalhes() {
       const novosSalvos = passageiros.filter((p) => p.salvar);
       if (novosSalvos.length > 0) {
         await supabase.from('viajante_passageiros_salvos').insert(
-          novosSalvos.map((p) => ({
-            user_id: sessao.user.id,
-            nome_completo: p.nome_completo.trim(),
-            documento: p.documento.trim(),
-            whatsapp: limparDigitos(p.whatsapp),
-            contato_emergencia_nome: p.contato_emergencia_nome.trim(),
-            contato_emergencia_telefone: limparDigitos(p.contato_emergencia_telefone),
-            eh_titular: false,
-          }))
+          novosSalvos.map((p) => {
+            const cpfNormalizado = normalizarDocumento(p.documento, 'cpf');
+            const tipoDocumento =
+              p.tipo_documento ||
+              (cpfNormalizado.length === 11 && validarCPF(cpfNormalizado)
+                ? 'cpf'
+                : 'passaporte');
+            return {
+              user_id: sessao.user.id,
+              nome_completo: p.nome_completo.trim(),
+              documento: p.documento.trim(),
+              whatsapp: limparDigitos(p.whatsapp),
+              contato_emergencia_nome: p.contato_emergencia_nome.trim(),
+              contato_emergencia_telefone: limparDigitos(p.contato_emergencia_telefone),
+              eh_titular: false,
+              nacionalidade: tipoDocumento === 'cpf' ? 'brasileiro' : 'estrangeiro',
+              tipo_documento: tipoDocumento,
+            };
+          })
         );
       }
 
@@ -699,7 +716,7 @@ export default function PublicaExcursaoDetalhes() {
                         required
                         value={p.documento}
                         onChange={(e) => atualizarPassageiro(index, 'documento', e.target.value)}
-                        placeholder="Documento RG/CPF"
+                        placeholder="Documento (CPF ou passaporte)"
                         className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs"
                       />
                       <input

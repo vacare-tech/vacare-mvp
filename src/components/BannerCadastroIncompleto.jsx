@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { supabase } from '@/lib/supabase';
+import { buscarEstadoCpf } from '@/lib/cpfUsuario';
 
 export default function BannerCadastroIncompleto() {
   const [mostrar, setMostrar] = useState(false);
@@ -12,12 +13,13 @@ export default function BannerCadastroIncompleto() {
       setMostrar(false);
       return;
     }
-    const { data } = await supabase
-      .from('perfis')
-      .select('cpf')
-      .eq('id', userId)
-      .maybeSingle();
-    setMostrar(!data?.cpf);
+    const { data: { session } } = await supabase.auth.getSession();
+    const estadoCpf = await buscarEstadoCpf(
+      supabase,
+      userId,
+      session?.user?.user_metadata?.cpf
+    );
+    setMostrar(!estadoCpf.temCpf);
   }
 
   useEffect(() => {

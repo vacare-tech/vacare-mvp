@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import { supabase } from '@/lib/supabase';
-import { formatarCPF, limparCPF, validarCPF, formatarTelefoneBR, limparDigitos, telefoneValido } from '@/lib/validacoesViajante';
+import { formatarCPF, limparCPF, validarCPF, formatarTelefone, limparDigitos, telefoneValido } from '@/lib/validacoesViajante';
+import { buscarEstadoCpf } from '@/lib/cpfUsuario';
 
 export default function MinhaConta() {
   const router = useRouter();
@@ -31,10 +32,19 @@ export default function MinhaConta() {
           return;
         }
         const { data } = await supabase.from('perfis').select('*').eq('id',session.user.id).maybeSingle();
+        const estadoCpf = await buscarEstadoCpf(
+          supabase,
+          session.user.id,
+          session.user.user_metadata?.cpf
+        );
         setPerfil(data || null);
-        setCpf(formatarCPF(data?.cpf || ''));
+        setPerfil((perfilAtual) => ({
+          ...(perfilAtual || data || {}),
+          cpf: estadoCpf.cpf || data?.cpf || '',
+        }));
+        setCpf(formatarCPF(estadoCpf.cpf || data?.cpf || ''));
         setEmail(session.user.email || '');
-        setTelefone(formatarTelefoneBR(data?.whatsapp || data?.telefone || session.user.user_metadata?.phone || ''));
+        setTelefone(formatarTelefone(data?.whatsapp || data?.telefone || session.user.user_metadata?.phone || ''));
       } catch (err) {
         console.error('Erro ao carregar dados da conta:', err);
       } finally {
@@ -140,25 +150,39 @@ export default function MinhaConta() {
           </div>
         )}
 
-        <section id="cpf" className="bg-white rounded-2xl border border-gray-100 p-6 mb-6">
-          <h2 className="font-extrabold text-lg">CPF do cadastro</h2>
+        <section id="cpf" className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 mb-6">
+          <h2 className="font-extrabold text-lg text-[#324855]">CPF do cadastro</h2>
           {perfil?.cpf ? (
             <p className="text-sm text-gray-600 mt-2">CPF cadastrado: <strong>{formatarCPF(perfil.cpf)}</strong></p>
           ) : (
             <>
               <p className="text-xs text-amber-800 mt-2">Conta antiga sem CPF. Informe para liberar reservas e organização.</p>
-              <input value={cpf} onChange={(e)=>setCpf(formatarCPF(e.target.value))} inputMode="numeric" maxLength={14} placeholder="000.000.000-00" className="w-full border rounded-xl px-3 py-3 mt-3" />
+              <label htmlFor="cpf-cadastro" className="block text-sm font-semibold text-[#324855] mt-4 mb-1.5">CPF</label>
+              <input id="cpf-cadastro" value={cpf} onChange={(e)=>setCpf(formatarCPF(e.target.value))} inputMode="numeric" maxLength={14} placeholder="000.000.000-00" className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 focus:border-[#E35336] focus:ring-2 focus:ring-[#FFD0C7] outline-none" />
               <button type="button" onClick={salvarCPF} className="mt-3 bg-[#E35336] text-white text-xs font-bold px-4 py-2 rounded-lg">Salvar CPF</button>
             </>
           )}
         </section>
 
-        <section className="bg-white rounded-2xl border border-gray-100 p-6 mb-6">
-          <h2 className="font-extrabold text-lg">E-mail e telefone</h2>
-          <input value={email} onChange={(e)=>setEmail(e.target.value)} type="email" className="w-full border rounded-xl px-3 py-3 mt-3" />
-          <input value={telefone} onChange={(e)=>setTelefone(formatarTelefoneBR(e.target.value))} inputMode="numeric" className="w-full border rounded-xl px-3 py-3 mt-3" />
-          <button type="button" onClick={()=>setModalContato(true)} className="mt-3 bg-[#324855] text-white text-xs font-bold px-4 py-2 rounded-lg">Salvar alterações</button>
-          {feedbackContato && <p className="text-xs font-bold text-emerald-700 mt-2">{feedbackContato}</p>}
+        <section className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 mb-6">
+          <h2 className="font-extrabold text-lg text-[#324855]">E-mail e telefone</h2>
+          <p className="text-sm text-slate-500 mt-1">
+            Mantenha seus dados de contato atualizados. Por segurança, pediremos sua senha atual ao salvar.
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-5">
+            <div>
+              <label htmlFor="email-acesso" className="block text-sm font-semibold text-[#324855] mb-1.5">E-mail de acesso</label>
+              <input id="email-acesso" value={email} onChange={(e)=>setEmail(e.target.value)} type="email" placeholder="seuemail@exemplo.com" className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 focus:border-[#E35336] focus:ring-2 focus:ring-[#FFD0C7] outline-none" />
+            </div>
+            <div>
+              <label htmlFor="telefone-contato" className="block text-sm font-semibold text-[#324855] mb-1.5">Telefone / WhatsApp</label>
+              <input id="telefone-contato" value={telefone} onChange={(e)=>setTelefone(formatarTelefone(e.target.value))} inputMode="tel" maxLength={15} placeholder="(00) 00000-0000" className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 focus:border-[#E35336] focus:ring-2 focus:ring-[#FFD0C7] outline-none" />
+            </div>
+          </div>
+          <div className="border-t border-slate-100 pt-4 mt-5 flex flex-col sm:flex-row sm:items-center gap-3">
+            <button type="button" onClick={()=>{setFeedbackContato(''); setModalContato(true);}} className="bg-[#324855] hover:bg-[#263842] text-white text-sm font-bold px-5 py-2.5 rounded-xl">Salvar alterações</button>
+            {feedbackContato && <p className={`text-xs font-bold ${feedbackContato.includes('sucesso') ? 'text-emerald-700' : 'text-red-700'}`}>{feedbackContato}</p>}
+          </div>
         </section>
 
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm divide-y divide-gray-100 overflow-hidden">

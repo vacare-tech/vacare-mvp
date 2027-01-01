@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import Navbar from '@/components/Navbar';
 import { supabase } from '@/lib/supabase';
+import { buscarEstadoCpf } from '@/lib/cpfUsuario';
 
 export default function Organizador() {
   const [mostrarForm, setMostrarForm] = useState(false);
@@ -39,12 +40,12 @@ export default function Organizador() {
           const admin = Boolean(adminData);
           setIsAdmin(admin);
           if (!admin) {
-            const { data: perfilCpf } = await supabase
-              .from('perfis')
-              .select('cpf')
-              .eq('id', currentUser.id)
-              .maybeSingle();
-            setTemCpf(Boolean(perfilCpf?.cpf));
+            const estadoCpf = await buscarEstadoCpf(
+              supabase,
+              currentUser.id,
+              currentUser.user_metadata?.cpf
+            );
+            setTemCpf(estadoCpf.temCpf);
           }
 
           // Check if user already has a row in organizadores

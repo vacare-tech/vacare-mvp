@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import SeletorCidade from '@/components/SeletorCidade';
 import { supabase } from '@/lib/supabase';
+import { buscarEstadoCpf } from '@/lib/cpfUsuario';
 
 function dataLocalIso(data = new Date()) {
   const ano = data.getFullYear();
@@ -84,13 +85,13 @@ export default function NovaExcursao() {
           return;
         }
         const { data: isAdmin } = await supabase.rpc('is_admin');
-        const { data: perfilCpf } = await supabase
-          .from('perfis')
-          .select('cpf')
-          .eq('id', session.user.id)
-          .maybeSingle();
-        setTemCpf(Boolean(perfilCpf?.cpf));
-        if (!isAdmin && !perfilCpf?.cpf) {
+        const estadoCpf = await buscarEstadoCpf(
+          supabase,
+          session.user.id,
+          session.user.user_metadata?.cpf
+        );
+        setTemCpf(estadoCpf.temCpf);
+        if (!isAdmin && !estadoCpf.temCpf) {
           router.push('/minha-conta#cpf');
           return;
         }

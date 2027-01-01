@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import { supabase } from '@/lib/supabase';
+import { buscarEstadoCpf } from '@/lib/cpfUsuario';
 
 function formatarMoeda(valor) {
   return Number(valor || 0).toLocaleString('pt-BR', {
@@ -48,12 +49,12 @@ export default function PainelOrganizador() {
         const admin = Boolean(adminData);
         setIsAdmin(admin);
         if (!admin) {
-          const { data: perfilCpf } = await supabase
-            .from('perfis')
-            .select('cpf')
-            .eq('id', session.user.id)
-            .maybeSingle();
-          setTemCpf(Boolean(perfilCpf?.cpf));
+          const estadoCpf = await buscarEstadoCpf(
+            supabase,
+            session.user.id,
+            session.user.user_metadata?.cpf
+          );
+          setTemCpf(estadoCpf.temCpf);
         }
 
         const { data: orgData, error: orgError } = await supabase
