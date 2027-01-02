@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import { supabase } from '@/lib/supabase';
 import { buscarEstadoCpf } from '@/lib/cpfUsuario';
@@ -56,11 +56,13 @@ function passageiroVazio() {
 export default function PublicaExcursaoDetalhes() {
   const params = useParams();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const excursaoId = Array.isArray(params?.id) ? params.id[0] : params?.id;
 
   const [loading, setLoading] = useState(true);
   const [sessao, setSessao] = useState(null);
   const [nomeConta, setNomeConta] = useState('');
+  const [documentoConta, setDocumentoConta] = useState('');
   const [excursao, setExcursao] = useState(null);
   const [organizadorNome, setOrganizadorNome] = useState('');
   const [reservasAtivas, setReservasAtivas] = useState([]);
@@ -69,7 +71,8 @@ export default function PublicaExcursaoDetalhes() {
   const [naoEncontrada, setNaoEncontrada] = useState(false);
   const [indisponivelStatus, setIndisponivelStatus] = useState(false);
 
-  const [quantidade, setQuantidade] = useState(1);
+  const [adultos, setAdultos] = useState(1);
+  const [criancas, setCriancas] = useState(0);
   const [passageiros, setPassageiros] = useState([passageiroVazio()]);
   const [mostrarFormulario, setMostrarFormulario] = useState(false);
   const [reservando, setReservando] = useState(false);
@@ -95,6 +98,17 @@ export default function PublicaExcursaoDetalhes() {
     if (error) throw error;
     setReservasAtivas(data || []);
   }
+
+  useEffect(() => {
+    const adultosQuery = Math.min(20, Math.max(1, parseInt(searchParams.get('adultos') || '1', 10) || 1));
+    const criancasQuery = Math.min(15, Math.max(0, parseInt(searchParams.get('criancas') || '0', 10) || 0));
+    setAdultos(adultosQuery);
+    setCriancas(criancasQuery);
+    setPassageiros((prev) => {
+      const total = adultosQuery + criancasQuery;
+      return Array.from({ length: total }, (_, i) => prev[i] || passageiroVazio());
+    });
+  }, [searchParams]);
 
   useEffect(() => {
     if (!excursaoId) return;
@@ -140,11 +154,12 @@ export default function PublicaExcursaoDetalhes() {
           let nome = extrairNomeRealUsuario(session.user);
           const { data: perfil } = await supabase
             .from('perfis')
-            .select('nome')
+            .select('nome,cpf,whatsapp,telefone')
             .eq('id', session.user.id)
             .maybeSingle();
           if (perfil?.nome) nome = perfil.nome;
           setNomeConta(nome);
+          setDocumentoConta(estadoCpf.cpf || perfil?.cpf || '');
           setEsperaNome(nome);
 
           const [salvosRes, esperaRes] = await Promise.all([
@@ -177,12 +192,31 @@ export default function PublicaExcursaoDetalhes() {
     carregar();
   }, [excursaoId]);
 
-  function atualizarQuantidade(novaQuantidade) {
-    const qtd = Number(novaQuantidade);
-    setQuantidade(qtd);
+  function ajustarAdultos(delta) {
+    const novo = Math.min(maxAdultos, Math.max(1, adultos + delta));
+    if (novo === adultos) return;
+    setAdultos(novo);
     setPassageiros((prev) => {
-      const lista = Array.from({ length: qtd }, (_, i) => prev[i] || passageiroVazio());
-      return lista;
+      const antigosAdultos = prev.slice(0, adultos);
+      const antigasCriancas = prev.slice(adultos);
+      const novosAdultos = Array.from({ length: novo }, (_, i) =>
+        antigosAdultos[i] || passageiroVazio()
+      );
+      return [...novosAdultos, ...antigasCriancas];
+    });
+  }
+
+  function ajustarCriancas(delta) {
+    const novo = Math.min(maxCriancas, Math.max(0, criancas + delta));
+    if (novo === criancas) return;
+    setCriancas(novo);
+    setPassageiros((prev) => {
+      const adultosAtuais = prev.slice(0, adultos);
+      const antigasCriancas = prev.slice(adultos);
+      const novasCriancas = Array.from({ length: novo }, (_, i) =>
+        antigasCriancas[i] || passageiroVazio()
+      );
+      return [...adultosAtuais, ...novasCriancas];
     });
   }
 
@@ -208,6 +242,7 @@ export default function PublicaExcursaoDetalhes() {
             ? {
                 ...passageiroVazio(),
                 nome_completo: nomeConta,
+                documento: documentoConta,
                 origem_selecao: 'eu',
               }
             : item
@@ -252,6 +287,18 @@ export default function PublicaExcursaoDetalhes() {
       if (!nomeCompletoValido(p.nome_completo)) {
         setErroReserva('Cada passageiro precisa de nome completo com pelo menos duas palavras.');
         return;
+      }
+
+      const documentos = new Map();
+      for (const p of passageiros) {
+        const normalizado = String(p.documento || '')
+          .toUpperCase()
+          .replace(/[^A-Z0-9]/g,'');
+        if (normalizado && documentos.has(normalizado)) {
+          setErroReserva('O mesmo documento foi informado em duas caixas desta reserva.');
+          return;
+        }
+        if (normalizado) documentos.set(normalizado, p.nome_completo);
       }
       if (!p.documento.trim()) {
         setErroReserva('Documento é obrigatório para todos os passageiros.');
@@ -488,7 +535,9 @@ export default function PublicaExcursaoDetalhes() {
   }
 
   const vagasLivres = Number(excursao.vagas_disponiveis ?? excursao.vagas_totais ?? 40);
-  const maxQuantidade = Math.min(10, Math.max(1, vagasLivres));
+  const maxAdultos = Math.min(20, Math.max(1, vagasLivres - criancas));
+  const maxCriancas = Math.min(15, Math.max(0, vagasLivres - adultos));
+  const totalPassageiros = adultos + criancas;
   const estaCancelada = excursao.decisao_corte === 'cancelada';
   const estaConfirmada = excursao.decisao_corte === 'confirmada';
   // Separa pendentes, aprovadas e recusadas para mostrar ações diferentes.
@@ -734,20 +783,31 @@ export default function PublicaExcursaoDetalhes() {
                       Esta excursão usa aprovação manual: sua vaga só é confirmada depois que o organizador aceitar.
                     </div>
                   )}
-                  <div>
-                    <label className="text-xs font-bold">Quantidade de vagas</label>
-                    <select
-                      value={quantidade}
-                      onChange={(e) => atualizarQuantidade(e.target.value)}
-                      className="w-full border border-gray-200 rounded-xl px-3 py-2.5 text-sm mt-1"
-                    >
-                      {Array.from({ length: maxQuantidade }, (_, i) => i + 1).map((n) => (
-                        <option key={n} value={n}>{n} vaga(s)</option>
-                      ))}
-                    </select>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="rounded-xl border border-gray-200 bg-[#F8F8F8]/60 p-3">
+                      <span className="block text-[10px] font-semibold uppercase tracking-wide text-[#324855]/80">Adultos</span>
+                      <div className="flex items-center justify-between mt-2">
+                        <button type="button" disabled={adultos<=1} onClick={()=>ajustarAdultos(-1)} className="w-8 h-8 rounded-full border border-[#324855]/20 bg-white text-[#324855] flex items-center justify-center transition hover:border-[#E35336] hover:bg-[#FFD0C7]/35 hover:text-[#E35336] disabled:opacity-35 disabled:cursor-not-allowed">-</button>
+                        <span className="text-base font-bold text-[#324855] min-w-[24px] text-center tabular-nums">{adultos}</span>
+                        <button type="button" disabled={adultos>=maxAdultos} onClick={()=>ajustarAdultos(1)} className="w-8 h-8 rounded-full border border-[#324855]/20 bg-white text-[#324855] flex items-center justify-center transition hover:border-[#E35336] hover:bg-[#FFD0C7]/35 hover:text-[#E35336] disabled:opacity-35 disabled:cursor-not-allowed">+</button>
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-gray-200 bg-[#F8F8F8]/60 p-3">
+                      <span className="block text-[10px] font-semibold uppercase tracking-wide text-[#324855]/80">Crianças</span>
+                      <div className="flex items-center justify-between mt-2">
+                        <button type="button" disabled={criancas<=0} onClick={()=>ajustarCriancas(-1)} className="w-8 h-8 rounded-full border border-[#324855]/20 bg-white text-[#324855] flex items-center justify-center transition hover:border-[#E35336] hover:bg-[#FFD0C7]/35 hover:text-[#E35336] disabled:opacity-35 disabled:cursor-not-allowed">-</button>
+                        <span className="text-base font-bold text-[#324855] min-w-[24px] text-center tabular-nums">{criancas}</span>
+                        <button type="button" disabled={criancas>=maxCriancas} onClick={()=>ajustarCriancas(1)} className="w-8 h-8 rounded-full border border-[#324855]/20 bg-white text-[#324855] flex items-center justify-center transition hover:border-[#E35336] hover:bg-[#FFD0C7]/35 hover:text-[#E35336] disabled:opacity-35 disabled:cursor-not-allowed">+</button>
+                      </div>
+                    </div>
                   </div>
+                  {criancas > 0 && (
+                    <div className="rounded-xl bg-[#F8F8F8] border border-[#FFD0C7] px-3 py-2 text-[11px] leading-relaxed text-[#324855]/85">
+                      Crianças: consideram-se todos os menores de 16 anos. Algumas viagens podem não estar disponíveis para reservas com crianças, conforme preferência prévia do organizador.
+                    </div>
+                  )}
                   <p className="text-sm font-extrabold text-[#E35336]">
-                    Total: {formatarMoeda(Number(excursao.preco || 0) * quantidade)}
+                    Total: {formatarMoeda(Number(excursao.preco || 0) * totalPassageiros)}
                   </p>
 
                   {erroReserva && (
@@ -756,24 +816,38 @@ export default function PublicaExcursaoDetalhes() {
                     </div>
                   )}
 
-                  {passageiros.map((p, index) => (
+                  {passageiros.map((p, index) => {
+                    const categoria = index < adultos ? 'Adulto' : 'Criança';
+                    const numero = index < adultos ? index + 1 : index - adultos + 1;
+                    const documentoNormalizado = String(p.documento || '').toUpperCase().replace(/[^A-Z0-9]/g,'');
+                    const duplicado = Boolean(documentoNormalizado) && passageiros.some((outro, outroIndex) =>
+                      outroIndex !== index &&
+                      String(outro.documento || '').toUpperCase().replace(/[^A-Z0-9]/g,'') === documentoNormalizado
+                    );
+                    return (
                     <div key={index} className="border border-gray-200 rounded-xl p-4 space-y-3">
                       <p className="text-xs font-extrabold uppercase tracking-wider">
-                        Passageiro {index + 1}
+                        {categoria} {numero}
+                        {categoria === 'Criança' && <span className="ml-2 text-[10px] text-gray-500">Menor de 16 anos</span>}
                       </p>
                       <select
                         value={p.origem_selecao || ''}
                         onChange={(e) => selecionarRapido(index, e.target.value)}
                         className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs"
                       >
-                        <option value="">Preencher novo passageiro</option>
-                        <option value="eu">Eu mesmo ({nomeConta || 'nome da conta'})</option>
+                        <option value="">Preencher manualmente</option>
+                        <option value="eu">Meus dados ({nomeConta || 'minha conta'})</option>
                         {salvos.map((salvo) => (
                           <option key={salvo.id} value={salvo.id}>
                             {salvo.nome_completo}
                           </option>
                         ))}
                       </select>
+                      {salvos.length === 0 && (
+                        <p className="text-[11px] text-gray-500">
+                          Você ainda não cadastrou passageiros. <Link href="/minha-conta/passageiros" className="font-bold text-[#E35336]">Cadastrar em Meus passageiros</Link>.
+                        </p>
+                      )}
                       <input
                         required
                         readOnly={p.origem_selecao === 'eu' && Boolean(nomeConta)}
@@ -782,6 +856,11 @@ export default function PublicaExcursaoDetalhes() {
                         placeholder="Nome completo"
                         className="w-full border border-gray-200 rounded-xl px-3 py-2 text-xs"
                       />
+                      {duplicado && (
+                        <p className="text-[11px] font-bold text-red-700">
+                          Este documento já foi informado em outra caixa desta reserva.
+                        </p>
+                      )}
                       {p.origem_selecao === 'eu' && nomeConta && (
                         <Link href="/minha-conta/dados" className="text-[11px] text-[#E35336]">
                           Ajustar nome da conta
@@ -845,11 +924,15 @@ export default function PublicaExcursaoDetalhes() {
                         Salvar este passageiro na minha conta
                       </label>
                     </div>
-                  ))}
+                    );
+                  })}
 
                   <button
                     type="submit"
-                    disabled={reservando}
+                    disabled={reservando || passageiros.some((p,index) => {
+                      const doc=String(p.documento||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+                      return doc && passageiros.some((outro,outroIndex)=>outroIndex!==index && String(outro.documento||'').toUpperCase().replace(/[^A-Z0-9]/g,'')===doc);
+                    })}
                     className="w-full bg-[#E35336] disabled:opacity-50 text-white font-bold text-sm py-3 rounded-xl"
                   >
                     {reservando

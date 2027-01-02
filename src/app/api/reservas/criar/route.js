@@ -1,5 +1,10 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import {
+  nomeCompletoValido,
+  validarCPF,
+  validarPassaporte,
+} from '@/lib/validacoesViajante';
 
 export const dynamic = 'force-dynamic';
 
@@ -8,6 +13,16 @@ function parseJson(texto) {
     return JSON.parse(texto);
   } catch {
     return null;
+  }
+
+  function normalizarDocumentoReserva(documento) {
+    return String(documento || '').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  }
+
+  function documentoValido(documento) {
+    const normalizado = normalizarDocumentoReserva(documento);
+    if (normalizado.length === 11) return validarCPF(normalizado);
+    return validarPassaporte(normalizado);
   }
 }
 
@@ -26,9 +41,65 @@ export async function POST(request) {
   try {
     const body = await request.json();
     const excursaoId = String(body?.p_excursao_id || '');
-    const passageiros = body?.p_passageiros;
-    if (!excursaoId || !Array.isArray(passageiros) || passageiros.length < 1) {
+    const bruto = body?.p_passageiros ?? body?.passageiros;
+    const passageiros = Array.isArray(bruto) ? bruto : bruto ? [bruto] : [];
+    if (!excursaoId || passageiros.length < 1) {
       return NextResponse.json({ ok:false, erro:'Dados da reserva inválidos.' }, { status:400 });
+    }
+
+    const normalizados = [];
+    for (const passageiro of passageiros) {
+      const nome = String(passageiro?.nome_completo || '').trim();
+      const documento = String(passageiro?.documento || '').trim();
+      if (!nomeCompletoValido(nome) || !documentoValido(documento)) {
+        return NextResponse.json({
+          ok:false,
+          erro:'Todos os passageiros precisam de nome completo e documento válidos.',
+        }, { status:400 });
+      }
+      const documentoNormalizado = normalizarDocumentoReserva(documento);
+      if (normalizados.includes(documentoNormalizado)) {
+        return NextResponse.json({
+          ok:false,
+          erro:'Há documentos repetidos entre os passageiros informados.',
+        }, { status:400 });
+      }
+      normalizados.push(documentoNormalizado);
+    }
+
+    const { data: excursao, error: excursaoError } = await supabaseAdmin
+      .from('excursoes')
+      .select('vagas_disponiveis,vagas_totais')
+      .eq('id', excursaoId)
+      .maybeSingle();
+    if (excursaoError) throw excursaoError;
+    const vagasLivres = excursao?.vagas_disponiveis ??
+      excursao?.vagas_totais ??
+      40;
+    if (passageiros.length > Number(vagasLivres)) {
+      return NextResponse.json({
+        ok:false,
+        erro:'Não há vagas suficientes para o total de passageiros informado.',
+      }, { status:400 });
+    }
+
+    const { data: reservasAtivas, error: reservasError } = await supabaseAdmin
+      .from('excursao_passageiros')
+      .select('nome_completo,documento')
+      .eq('excursao_id', excursaoId)
+      .neq('status_pagamento','cancelado')
+      .neq('status_aprovacao','recusado');
+    if (reservasError) throw reservasError;
+    for (const reserva of reservasAtivas || []) {
+      const existente = normalizarDocumentoReserva(reserva.documento);
+      const indice = normalizados.indexOf(existente);
+      if (indice >= 0) {
+        return NextResponse.json({
+          ok:false,
+          erro:`Já existe uma reserva ativa para o documento de ${passageiros[indice]?.nome_completo || 'este passageiro'} nesta excursão.`,
+          documento:normalizados[indice],
+        }, { status:409 });
+      }
     }
 
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL;

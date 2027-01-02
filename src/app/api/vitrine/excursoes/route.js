@@ -10,7 +10,7 @@ export async function GET(request) {
     const q = String(searchParams.get('q') || '').trim();
     const offset = Math.max(0, parseInt(searchParams.get('offset') || '0', 10) || 0);
     const limitSolicitado = parseInt(searchParams.get('limit') || '12', 10) || 12;
-    const limit = Math.min(50, Math.max(1, limitSolicitado));
+    const limit = Math.min(500, Math.max(1, limitSolicitado));
     const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i,'').trim();
     let userId = null;
     if (token) {

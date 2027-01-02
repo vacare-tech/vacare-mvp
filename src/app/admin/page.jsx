@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import { supabase } from '@/lib/supabase';
 import { mascararEmail } from '@/lib/mascaraEmail';
+import { validarImagemHero } from '@/lib/validacaoImagem';
 
 function formatarData(data) {
   if (!data) return '-';
@@ -178,6 +179,11 @@ export default function AdminPage() {
   const [chipsSelecionados, setChipsSelecionados] = useState([]);
   const [acaoEmCurso, setAcaoEmCurso] = useState(null);
   const [auditoria, setAuditoria] = useState([]);
+  const [heroImagemUrl, setHeroImagemUrl] = useState('');
+  const [heroPreview, setHeroPreview] = useState('');
+  const [heroFile, setHeroFile] = useState(null);
+  const [heroErro, setHeroErro] = useState('');
+  const [heroLoading, setHeroLoading] = useState(false);
 
   const buscarOrganizadoresTransferencia = useCallback(async (termo) => {
     if (!transferirExc) return;
@@ -292,6 +298,64 @@ export default function AdminPage() {
 
     carregarPainel();
   }, [router]);
+
+  useEffect(() => {
+    fetch('/api/configuracoes/home', { cache:'no-store' })
+      .then((r)=>r.json())
+      .then((data)=> {
+        setHeroImagemUrl(data?.hero_imagem_url || '');
+        setHeroPreview(data?.hero_imagem_url || '');
+      })
+      .catch(()=>setHeroErro('Não foi possível carregar a imagem atual.'));
+  }, []);
+
+  async function enviarHeroImagem() {
+    if (!heroFile) return;
+    setHeroLoading(true);
+    setHeroErro('');
+    try {
+      const { data:{session} } = await supabase.auth.getSession();
+      const form = new FormData();
+      form.append('imagem', heroFile);
+      const response = await fetch('/api/admin/configuracoes/hero-imagem', {
+        method:'POST',
+        headers:{ Authorization:`Bearer ${session?.access_token || ''}` },
+        body:form,
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.erro || 'Não foi possível enviar.');
+      setHeroImagemUrl(data.hero_imagem_url);
+      setHeroPreview(data.hero_imagem_url);
+      setHeroFile(null);
+      setHeroErro('Imagem da tela inicial atualizada!');
+    } catch (error) {
+      setHeroErro(error.message || 'Não foi possível enviar.');
+    } finally {
+      setHeroLoading(false);
+    }
+  }
+
+  async function removerHeroImagem() {
+    setHeroLoading(true);
+    setHeroErro('');
+    try {
+      const { data:{session} } = await supabase.auth.getSession();
+      const response = await fetch('/api/admin/configuracoes/hero-imagem', {
+        method:'DELETE',
+        headers:{ Authorization:`Bearer ${session?.access_token || ''}` },
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.erro || 'Não foi possível remover.');
+      setHeroImagemUrl('');
+      setHeroPreview('');
+      setHeroFile(null);
+      setHeroErro('Imagem removida. O fundo padrão voltou.');
+    } catch (error) {
+      setHeroErro(error.message || 'Não foi possível remover.');
+    } finally {
+      setHeroLoading(false);
+    }
+  }
 
   async function carregarUsuarios(accessToken = null) {
     setCarregandoUsuarios(true);
@@ -900,6 +964,47 @@ export default function AdminPage() {
             <p className="text-3xl font-extrabold text-[#E35336] mt-2">{pendentes}</p>
             <p className="text-xs text-gray-500 mt-1">Aguardando análise</p>
           </div>
+
+          <section className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 mb-8">
+            <h2 className="text-lg font-extrabold text-[#324855]">Imagem da Tela Inicial (Hero)</h2>
+            <p className="text-xs text-gray-500 mt-1">
+              Formato horizontal/paisagem • JPG, PNG ou WebP • até 5 MB • largura mínima recomendada 1000×500 px.
+            </p>
+            <div className="mt-4 rounded-2xl overflow-hidden border border-gray-200 h-52 bg-gradient-to-br from-[#324855] via-[#E35336] to-[#FFD0C7]">
+              {heroPreview && <img src={heroPreview} alt="Preview do Hero" className="w-full h-full object-cover"/>}
+            </div>
+            <div className="flex flex-wrap gap-3 mt-4">
+              <label htmlFor="hero-upload-admin" className="bg-[#E35336] hover:bg-[#c94429] text-white text-xs font-bold px-5 py-2.5 rounded-xl cursor-pointer">
+                {heroImagemUrl ? 'Alterar imagem' : 'Enviar imagem'}
+              </label>
+              <input
+                id="hero-upload-admin"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={async (e)=>{
+                  const file=e.target.files?.[0];
+                  if(!file)return;
+                  const resultado=await validarImagemHero(file);
+                  if(!resultado.ok){setHeroErro(resultado.erro);e.target.value='';return;}
+                  setHeroErro('');
+                  setHeroFile(file);
+                  setHeroPreview(URL.createObjectURL(file));
+                }}
+                className="sr-only"
+              />
+              {heroFile && (
+                <button type="button" onClick={enviarHeroImagem} disabled={heroLoading} className="bg-[#324855] text-white text-xs font-bold px-5 py-2.5 rounded-xl disabled:opacity-50">
+                  {heroLoading?'Enviando...':'Salvar imagem'}
+                </button>
+              )}
+              {heroImagemUrl && (
+                <button type="button" onClick={removerHeroImagem} disabled={heroLoading} className="border border-red-200 text-red-700 text-xs font-bold px-5 py-2.5 rounded-xl disabled:opacity-50">
+                  Remover / restaurar padrão
+                </button>
+              )}
+            </div>
+            {heroErro && <p className={`text-xs font-bold mt-3 ${heroErro.includes('atualizada')||heroErro.includes('removida')?'text-emerald-700':'text-red-700'}`}>{heroErro}</p>}
+          </section>
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
             <p className="text-xs font-bold uppercase tracking-wider text-gray-400">
               Excursões cadastradas

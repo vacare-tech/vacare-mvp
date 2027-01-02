@@ -5,6 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Navbar from "@/components/Navbar";
 import { supabase } from "@/lib/supabase";
+import { normalizarTextoBusca, correspondeBusca } from "@/lib/normalizarBusca";
+
+// Altere este número para mudar o limite de cards por página.
+const ITENS_POR_PAGINA = 5;
 
 export default function Home() {
   const router = useRouter();
@@ -17,6 +21,13 @@ export default function Home() {
   const [temMais, setTemMais] = useState(false);
   const [erroBusca, setErroBusca] = useState("");
   const [contaEncerrada, setContaEncerrada] = useState(false);
+  const [origemBusca, setOrigemBusca] = useState("");
+  const [destinoBusca, setDestinoBusca] = useState("");
+  const [adultos, setAdultos] = useState(1);
+  const [criancas, setCriancas] = useState(0);
+  const [paginaAtual, setPaginaAtual] = useState(1);
+  const [heroImagemUrl, setHeroImagemUrl] = useState("");
+  const [heroErro, setHeroErro] = useState(false);
   const controllerRef = useRef(null);
   const ignorarDebounceRef = useRef(false);
 
@@ -74,7 +85,7 @@ export default function Home() {
     setBuscando(true);
     setErroBusca("");
     try {
-      const params = new URLSearchParams({ offset:String(offset), limit:'12' });
+      const params = new URLSearchParams({ offset:String(offset), limit:'500' });
       if (termo.trim()) params.set('q', termo.trim());
       const { data:{session} } = await supabase.auth.getSession();
       const response = await fetch(`/api/vitrine/excursoes?${params.toString()}`, {
@@ -101,19 +112,13 @@ export default function Home() {
   useEffect(() => {
     const controller = new AbortController();
     controllerRef.current = controller;
-    const delay = busca.trim() ? 300 : 0;
-    const timer = setTimeout(() => {
-      if (ignorarDebounceRef.current) {
-        ignorarDebounceRef.current = false;
-        return;
-      }
-      carregarExcursoes(busca, 0, false, controller.signal);
-    }, delay);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [busca]);
+    carregarExcursoes("", 0, false, controller.signal);
+    fetch('/api/configuracoes/home', { cache:'no-store' })
+      .then((r)=>r.json())
+      .then((data)=>setHeroImagemUrl(data?.hero_imagem_url || ""))
+      .catch(()=>setHeroImagemUrl(""));
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     setContaEncerrada(new URLSearchParams(window.location.search).get('conta_encerrada') === '1');
@@ -132,11 +137,69 @@ export default function Home() {
     setPacoteSelecionado(null);
   }
 
-  const pacotesFiltrados = pacotes;
+  useEffect(() => {
+    setPaginaAtual(1);
+  }, [origemBusca, destinoBusca, adultos, criancas, busca]);
+
+  const origemNormalizada = normalizarTextoBusca(origemBusca);
+  const destinoNormalizado = normalizarTextoBusca(destinoBusca);
+  const totalViajantes = Number(adultos) + Number(criancas);
+  const pacotesFiltrados = pacotes.filter((p) => {
+    const detalhes = p.detalhes_vitrine || {};
+    const origemTexto = [
+      p.origem,
+      p.embarque,
+      p.pontos_embarque,
+      p.embarques,
+      detalhes.embarques,
+    ].filter(Boolean).join(' ');
+    const destinoTexto = [
+      p.destino,
+      p.cidade_destino,
+      p.titulo,
+    ].filter(Boolean).join(' ');
+    const origemOk = !origemNormalizada || correspondeBusca(origemTexto, origemNormalizada);
+    const destinoOk = !destinoNormalizado || correspondeBusca(destinoTexto, destinoNormalizado);
+    const vagasRaw = p.vagas_disponiveis;
+    const vagas = vagasRaw === null || vagasRaw === undefined ? NaN : Number(vagasRaw);
+    const vagasDisponiveis = Number.isFinite(vagas)
+      ? vagas
+      : Number(p.vagas_totais || 0);
+    return origemOk && destinoOk && vagasDisponiveis >= totalViajantes;
+  });
+  const totalPaginas = Math.ceil(pacotesFiltrados.length / ITENS_POR_PAGINA);
+  const paginaPacotes = pacotesFiltrados.slice(
+    (paginaAtual - 1) * ITENS_POR_PAGINA,
+    paginaAtual * ITENS_POR_PAGINA
+  );
+
+  function buscarAgoraHero() {
+    document.getElementById('experiencias-disponiveis')?.scrollIntoView({
+      behavior:'smooth',
+      block:'start',
+    });
+  }
+
+  function limparFiltrosHero() {
+    setOrigemBusca("");
+    setDestinoBusca("");
+    setAdultos(1);
+    setCriancas(0);
+    setBusca("");
+    setPaginaAtual(1);
+  }
+
+  function trocarPagina(novaPagina) {
+    setPaginaAtual(novaPagina);
+    document.getElementById('experiencias-disponiveis')?.scrollIntoView({
+      behavior:'smooth',
+      block:'start',
+    });
+  }
 
   async function reservarMinhaVaga() {
     if (!pacoteSelecionado?.id) return;
-    const destino = `/excursoes/${pacoteSelecionado.id}`;
+    const destino = `/excursoes/${pacoteSelecionado.id}?adultos=${adultos}&criancas=${criancas}`;
     const { data:{session} } = await supabase.auth.getSession();
     if (session?.user) {
       router.push(destino);
@@ -155,63 +218,101 @@ export default function Home() {
         </div>
       )}
 
-      {/* Hero / Caixa de Busca */}
-      <section className="bg-gradient-to-br from-[#fdfbf7] to-[#f9f1e6] py-10 border-b-4 border-[#E35336]">
-        <div className="max-w-5xl mx-auto px-4">
-          <div className="bg-white rounded-2xl shadow-lg p-6 md:p-8 border border-[#FFD0C7]/40">
-            <h2 className="text-[#E35336] font-bold text-xl md:text-2xl mb-5">
-              Encontre sua próxima jornada coletiva
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
-              <div className="md:col-span-9">
-                <label className="block text-xs font-bold text-gray-500 mb-1.5">
-                  Para onde você quer ir?
-                </label>
-                <div className="relative">
-                  <input
-                    type="text"
-                    value={busca}
-                    onChange={(e) => {
-                      ignorarDebounceRef.current = false;
-                      setBusca(e.target.value);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') buscarAgora();
-                    }}
-                    placeholder="Pesquisar por destino, título, organizador..."
-                    className="w-full border border-gray-300 rounded-lg px-3.5 py-3 pr-10 text-sm focus:outline-none focus:border-[#E35336]"
-                  />
-                  {busca && (
-                    <button
-                      type="button"
-                      onClick={limparBusca}
-                      aria-label="Limpar busca"
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-[#E35336] text-xl leading-none"
-                    >
-                      ×
+      <section className="lg:min-h-[calc(100vh-99px)] flex flex-col justify-between py-8 sm:py-10 lg:py-0">
+        <div className="w-full max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-10 flex-1 flex items-center py-4 lg:py-6">
+          <div className="relative w-full lg:min-h-[480px]">
+            <div className={`hidden lg:block relative lg:w-[80%] lg:ml-auto lg:h-[calc(100vh-210px)] lg:min-h-[480px] lg:max-h-[680px] rounded-3xl overflow-hidden ${heroImagemUrl && !heroErro ? '' : 'bg-gradient-to-br from-[#324855] via-[#E35336] to-[#FFD0C7]'}`}>
+              {heroImagemUrl && !heroErro ? (
+                <img
+                  src={heroImagemUrl}
+                  alt="Capa da Vacare"
+                  onError={()=>setHeroErro(true)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full" />
+              )}
+            </div>
+            <div className="relative z-10 lg:absolute lg:left-0 lg:top-1/2 lg:-translate-y-1/2 lg:w-[390px] xl:w-[420px]">
+              <div className="bg-white rounded-2xl shadow-2xl border border-gray-100 p-5 xl:p-6">
+                <h1 className="text-2xl sm:text-3xl font-extrabold text-[#324855]">
+                  Encontre sua próxima jornada coletiva
+                </h1>
+                <p className="text-sm text-gray-500 mt-2">
+                  Escolha de onde sai, para onde vai e quantas pessoas vão.
+                </p>
+                <div className="space-y-3 mt-5">
+                  <div>
+                    <label htmlFor="origem-home" className="block text-xs font-bold text-[#324855] mb-1.5">Saindo de</label>
+                    <input id="origem-home" value={origemBusca} onChange={(e)=>setOrigemBusca(e.target.value)} placeholder="De onde você quer sair?" className="w-full border border-gray-300 rounded-xl px-3.5 py-3 text-sm focus:border-[#E35336] focus:ring-2 focus:ring-[#FFD0C7] outline-none"/>
+                  </div>
+                  <div>
+                    <label htmlFor="destino-home" className="block text-xs font-bold text-[#324855] mb-1.5">Destino</label>
+                    <input id="destino-home" value={destinoBusca} onChange={(e)=>setDestinoBusca(e.target.value)} placeholder="Para onde você quer ir?" className="w-full border border-gray-300 rounded-xl px-3.5 py-3 text-sm focus:border-[#E35336] focus:ring-2 focus:ring-[#FFD0C7] outline-none"/>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="rounded-xl border border-gray-200 bg-[#F8F8F8]/60 p-3">
+                      <span className="block text-[10px] font-semibold uppercase tracking-wide text-[#324855]/80">Adultos</span>
+                      <div className="flex items-center justify-between mt-2">
+                        <button type="button" aria-label="Diminuir adultos" disabled={adultos<=1} onClick={()=>setAdultos((v)=>Math.max(1,v-1))} className="w-8 h-8 rounded-full border border-[#324855]/20 bg-white text-[#324855] flex items-center justify-center transition hover:border-[#E35336] hover:bg-[#FFD0C7]/35 hover:text-[#E35336] active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed">-</button>
+                        <span className="text-base font-bold text-[#324855] min-w-[24px] text-center tabular-nums">{adultos}</span>
+                        <button type="button" aria-label="Aumentar adultos" disabled={adultos>=20} onClick={()=>setAdultos((v)=>Math.min(20,v+1))} className="w-8 h-8 rounded-full border border-[#324855]/20 bg-white text-[#324855] flex items-center justify-center transition hover:border-[#E35336] hover:bg-[#FFD0C7]/35 hover:text-[#E35336] active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed">+</button>
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-gray-200 bg-[#F8F8F8]/60 p-3">
+                      <span className="block text-[10px] font-semibold uppercase tracking-wide text-[#324855]/80">Crianças</span>
+                      <div className="flex items-center justify-between mt-2">
+                        <button type="button" aria-label="Diminuir crianças" disabled={criancas<=0} onClick={()=>setCriancas((v)=>Math.max(0,v-1))} className="w-8 h-8 rounded-full border border-[#324855]/20 bg-white text-[#324855] flex items-center justify-center transition hover:border-[#E35336] hover:bg-[#FFD0C7]/35 hover:text-[#E35336] active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed">-</button>
+                        <span className="text-base font-bold text-[#324855] min-w-[24px] text-center tabular-nums">{criancas}</span>
+                        <button type="button" aria-label="Aumentar crianças" disabled={criancas>=15} onClick={()=>setCriancas((v)=>Math.min(15,v+1))} className="w-8 h-8 rounded-full border border-[#324855]/20 bg-white text-[#324855] flex items-center justify-center transition hover:border-[#E35336] hover:bg-[#FFD0C7]/35 hover:text-[#E35336] active:scale-95 disabled:opacity-35 disabled:cursor-not-allowed">+</button>
+                      </div>
+                    </div>
+                  </div>
+                  {criancas > 0 && (
+                    <div className="rounded-xl bg-[#F8F8F8] border border-[#FFD0C7] px-3 py-2 text-[11px] leading-relaxed text-[#324855]/85">
+                      <span className="mr-1 text-[#E35336]">i</span>
+                      Crianças: consideram-se todos os menores de 16 anos. Algumas viagens podem não estar disponíveis para reservas com crianças, conforme preferência prévia do organizador.
+                    </div>
+                  )}
+                  <button type="button" onClick={buscarAgoraHero} className="w-full bg-[#E35336] hover:bg-[#c94429] text-white font-bold py-3.5 rounded-xl">
+                    Buscar
+                  </button>
+                  {(origemBusca || destinoBusca || adultos !== 1 || criancas !== 0) && (
+                    <button type="button" onClick={limparFiltrosHero} className="w-full text-xs font-bold text-[#324855] hover:text-[#E35336]">
+                      Limpar filtros
                     </button>
                   )}
                 </div>
               </div>
-
-              <div className="md:col-span-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    limparBusca();
-                  }}
-                  className="w-full bg-[#E35336] hover:bg-[#c84126] text-white font-bold py-3 px-6 rounded-lg transition shadow-sm cursor-pointer"
-                >
-                  Limpar Filtros
-                </button>
-              </div>
             </div>
           </div>
+          <div className={`lg:hidden mt-5 rounded-3xl overflow-hidden min-h-[280px] ${heroImagemUrl && !heroErro ? '' : 'bg-gradient-to-br from-[#324855] via-[#E35336] to-[#FFD0C7]'}`}>
+            {heroImagemUrl && !heroErro && <img src={heroImagemUrl} alt="Capa da Vacare" onError={()=>setHeroErro(true)} className="w-full h-[280px] object-cover"/>}
+          </div>
+        </div>
+        <div className="pb-4 pt-2 text-center">
+          <button
+            type="button"
+            onClick={buscarAgoraHero}
+            className="group inline-flex items-center gap-2.5 px-6 py-3 rounded-full bg-white border border-[#FFD0C7] shadow-md hover:shadow-lg hover:border-[#E35336] hover:text-[#E35336] text-base sm:text-lg font-semibold text-[#324855] transition"
+          >
+            Conheça seu próximo destino
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              className="w-5 h-5 sm:w-6 sm:h-6 text-[#E35336] animate-bounce group-hover:translate-y-1 transition-transform"
+              aria-hidden="true"
+            >
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
         </div>
       </section>
 
       {/* Grelha de Pacotes */}
-      <main className="max-w-6xl mx-auto px-4 py-12 flex-1 w-full">
+      <main id="experiencias-disponiveis" className="max-w-6xl mx-auto px-4 py-12 flex-1 w-full scroll-mt-6">
         <div className="flex justify-between items-center mb-6">
           <h3 className="text-2xl font-bold text-[#324855]">
             Experiências Disponíveis
@@ -227,7 +328,7 @@ export default function Home() {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {pacotesFiltrados.map((pacote, index) => (
+          {paginaPacotes.map((pacote, index) => (
             <div
               key={pacote.id || index}
               onClick={() => setPacoteSelecionado(pacote)}
@@ -277,42 +378,35 @@ export default function Home() {
                       R$ {pacote.preco}
                     </span>
                   </div>
-                  {!loading && !buscando && pacotesFiltrados.length === 0 && (
-                    <div className="bg-white border border-dashed border-gray-300 rounded-2xl p-8 text-center mt-6">
-                      <p className="text-sm text-gray-600">
-                        {busca.trim()
-                          ? `Nenhuma excursão encontrada para "${busca.trim()}".`
-                          : 'Nenhuma excursão disponível na vitrine.'}
-                      </p>
-                      {busca.trim() && (
-                        <button type="button" onClick={limparBusca} className="text-xs font-bold text-[#E35336] mt-3">
-                          Limpar busca
-                        </button>
-                      )}
-                    </div>
-                  )}
                   {erroBusca && (
                     <p className="text-sm text-red-700 text-center mt-6">{erroBusca}</p>
-                  )}
-                  {temMais && (
-                    <div className="text-center mt-8">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const controller = new AbortController();
-                          carregarExcursoes(busca, pacotes.length, true, controller.signal);
-                        }}
-                        disabled={buscando}
-                        className="bg-[#324855] hover:bg-[#263842] disabled:opacity-50 text-white font-bold text-sm px-6 py-3 rounded-xl"
-                      >
-                        Carregar mais experiências
-                      </button>
-                    </div>
                   )}
                   <span className="border border-gray-300 text-[#324855] px-4 py-2 rounded-full text-xs font-bold hover:bg-gray-50">
                     Ver Detalhes
                   </span>
                 </div>
+                {!loading && !buscando && pacotesFiltrados.length === 0 && (
+                  <div className="bg-white border border-dashed border-gray-300 rounded-2xl p-8 text-center mt-6">
+                    <p className="text-sm text-gray-600">
+                      Nenhuma excursão combina esses filtros. Tente alterar origem, destino ou quantidade de viajantes.
+                    </p>
+                  </div>
+                )}
+                {totalPaginas > 1 && (
+                  <div className="flex flex-wrap justify-center gap-2 mt-8">
+                    <button type="button" disabled={paginaAtual===1} onClick={()=>trocarPagina(paginaAtual-1)} className="px-4 py-2 rounded-lg border border-gray-200 text-[#324855] text-xs font-bold disabled:opacity-40">
+                      Anterior
+                    </button>
+                    {Array.from({length:totalPaginas},(_,i)=>i+1).map((n)=>(
+                      <button key={n} type="button" onClick={()=>trocarPagina(n)} className={`w-9 h-9 rounded-lg text-xs font-bold ${paginaAtual===n?'bg-[#E35336] text-white':'bg-white border border-gray-200 text-[#324855]'}`}>
+                        {n}
+                      </button>
+                    ))}
+                    <button type="button" disabled={paginaAtual===totalPaginas} onClick={()=>trocarPagina(paginaAtual+1)} className="px-4 py-2 rounded-lg border border-gray-200 text-[#324855] text-xs font-bold disabled:opacity-40">
+                      Próxima
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           ))}
