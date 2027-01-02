@@ -13,6 +13,7 @@ import {
   telefoneValido,
   validarCPF,
 } from '@/lib/validacoesViajante';
+import { validarFotoPerfil } from '@/lib/validacaoImagem';
 
 export default function Organizador() {
   const router = useRouter();
@@ -40,6 +41,9 @@ export default function Organizador() {
   const [verificacaoEmail, setVerificacaoEmail] = useState('');
   const [resendCooldown, setResendCooldown] = useState(0);
   const [resendFeedback, setResendFeedback] = useState('');
+  const [fotoFile, setFotoFile] = useState(null);
+  const [fotoPreview, setFotoPreview] = useState('');
+  const [erroFoto, setErroFoto] = useState('');
 
   useEffect(() => {
     async function checkUserAndOrganizer() {
@@ -135,19 +139,19 @@ export default function Organizador() {
     try {
       // Usuário deslogado: API servidor cria conta, perfil e solicitação pendente.
       if (!user) {
+        const form = new FormData();
+        form.append('nome', nome.trim());
+        form.append('cpf', cpf.replace(/\D/g,''));
+        form.append('email', email);
+        form.append('senha', password);
+        form.append('telefone', telefoneLimpo);
+        form.append('cidade', cidade);
+        form.append('experiencia', experiencia);
+        form.append('emailRedirectTo', `${window.location.origin}/login?verificado=1&next=/organizador/painel`);
+        if (fotoFile) form.append('foto', fotoFile);
         const response = await fetch('/api/organizador/cadastro', {
           method:'POST',
-          headers:{ 'Content-Type':'application/json' },
-          body:JSON.stringify({
-            nome:nome.trim(),
-            cpf:cpf.replace(/\D/g,''),
-            email,
-            senha:password,
-            telefone:telefoneLimpo,
-            cidade,
-            experiencia,
-            emailRedirectTo:`${window.location.origin}/login?verificado=1&next=/organizador/painel`,
-          }),
+          body:form,
         });
         const data = await response.json();
         if (!response.ok || !data.ok) {
@@ -156,6 +160,22 @@ export default function Organizador() {
         }
         setVerificacaoEmail(data.email || email);
       } else {
+        let fotoUrl = null;
+        if (fotoFile) {
+          const { data:{session} } = await supabase.auth.getSession();
+          const form = new FormData();
+          form.append('imagem', fotoFile);
+          const uploadResponse = await fetch('/api/upload/foto-perfil', {
+            method:'POST',
+            headers:{ Authorization:`Bearer ${session?.access_token || ''}` },
+            body:form,
+          });
+          const uploadData = await uploadResponse.json();
+          if (!uploadResponse.ok || !uploadData.ok) {
+            throw new Error(uploadData.erro || 'Não foi possível enviar a foto.');
+          }
+          fotoUrl = uploadData.url;
+        }
         // 2. When user IS logged in: insert into organizadores table
         const { data: insertedOrg, error: dbError } = await supabase.from('organizadores').insert([
           {
@@ -165,6 +185,7 @@ export default function Organizador() {
             whatsapp:telefoneLimpo,
             cidade,
             experiencia,
+            foto_url:fotoUrl,
             status: 'pendente',
           }
         ]).select().maybeSingle();
@@ -269,6 +290,46 @@ export default function Organizador() {
                 >
                   Voltar ao Início
                 </Link>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-gray-600 mb-1">Foto de perfil (opcional)</label>
+                {fotoPreview && (
+                  <img src={fotoPreview} alt="Prévia da foto" className="w-24 h-24 object-cover rounded-full border mb-3" />
+                )}
+                <label
+                  htmlFor="foto-organizador-cadastro"
+                  className="inline-flex items-center justify-center bg-[#324855] hover:bg-[#263842] text-white font-bold text-sm px-5 py-2.5 rounded-xl cursor-pointer"
+                >
+                  {fotoPreview ? 'Trocar foto' : 'Escolher foto de perfil'}
+                </label>
+                <input
+                  id="foto-organizador-cadastro"
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const resultado = await validarFotoPerfil(file);
+                    if (!resultado.ok) {
+                      setErroFoto(resultado.erro);
+                      return;
+                    }
+                    setErroFoto('');
+                    setFotoFile(file);
+                    setFotoPreview(URL.createObjectURL(file));
+                  }}
+                  className="sr-only"
+                />
+                {fotoPreview && (
+                  <button type="button" onClick={() => { setFotoFile(null); setFotoPreview(''); }} className="text-xs font-bold text-red-600 mt-2">
+                    Remover foto
+                  </button>
+                )}
+                {erroFoto && <p className="text-xs text-red-700 font-bold mt-2">{erroFoto}</p>}
+                <div className="bg-[#FFD0C7]/30 border border-[#FFD0C7] rounded-xl p-3 mt-3 text-xs text-[#324855]">
+                  Foto de perfil é opcional, mas adicionar uma foto aumenta significativamente a credibilidade e a confiabilidade do seu perfil como organizador para os viajantes na plataforma.
+                </div>
               </div>
             </div>
           ) : verificacaoEmail ? (

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import { supabase } from '@/lib/supabase';
+import { formatarTelefone, limparDigitos, telefoneValido } from '@/lib/validacoesViajante';
 
 export default function EditarDados() {
   const router = useRouter();
@@ -13,6 +14,13 @@ export default function EditarDados() {
   const [user, setUser] = useState(null);
   const [nome, setNome] = useState('');
   const [email, setEmail] = useState('');
+  const [emailOriginal, setEmailOriginal] = useState('');
+  const [telefone, setTelefone] = useState('');
+  const [telefoneOriginal, setTelefoneOriginal] = useState('');
+  const [senhaAtual, setSenhaAtual] = useState('');
+  const [mostrarSenha, setMostrarSenha] = useState(false);
+  const [modalContato, setModalContato] = useState(false);
+  const [feedbackContato, setFeedbackContato] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -27,11 +35,12 @@ export default function EditarDados() {
         const currentUser = session.user;
         setUser(currentUser);
         setEmail(currentUser.email || '');
+        setEmailOriginal(currentUser.email || '');
 
         // Load name from public.perfis
         const { data: profileData, error: profileError } = await supabase
           .from('perfis')
-          .select('nome')
+          .select('nome,whatsapp,telefone')
           .eq('id', currentUser.id)
           .maybeSingle();
 
@@ -40,6 +49,11 @@ export default function EditarDados() {
         } else if (currentUser.user_metadata?.full_name) {
           setNome(currentUser.user_metadata.full_name);
         }
+        const telefoneAtual = String(
+          profileData?.whatsapp || profileData?.telefone || currentUser.user_metadata?.phone || ''
+        ).replace(/\D/g,'');
+        setTelefone(formatarTelefone(telefoneAtual));
+        setTelefoneOriginal(telefoneAtual);
       } catch (err) {
         console.error("Erro ao carregar perfil:", err);
         setErrorMsg('Não foi possível carregar os dados do perfil.');
@@ -93,6 +107,54 @@ export default function EditarDados() {
     }
   };
 
+  async function abrirModalContato() {
+    setFeedbackContato('');
+    setSenhaAtual('');
+    setModalContato(true);
+  }
+
+  async function salvarContato() {
+    setFeedbackContato('');
+    const novoTelefone = limparDigitos(telefone);
+    const telefoneMudou = novoTelefone !== telefoneOriginal;
+    const emailMudou =
+      email.trim().toLowerCase() !== emailOriginal.trim().toLowerCase();
+    if (!telefoneMudou && !emailMudou) {
+      setFeedbackContato('Nenhuma alteração de e-mail ou telefone informada.');
+      return;
+    }
+    if (novoTelefone && !telefoneValido(novoTelefone)) {
+      setFeedbackContato('Telefone deve ter 10 ou 11 dígitos.');
+      return;
+    }
+    if (!senhaAtual) {
+      setFeedbackContato('Informe a senha atual.');
+      return;
+    }
+    const { data:{session} } = await supabase.auth.getSession();
+    const response = await fetch('/api/minha-conta/atualizar-contato',{
+      method:'POST',
+      headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${session?.access_token || ''}` },
+      body:JSON.stringify({ senhaAtual, novoEmail:email, novoTelefone }),
+    });
+    const data = await response.json();
+    if (!response.ok || !data.ok) {
+      setFeedbackContato(data.erro || 'Não foi possível atualizar.');
+      return;
+    }
+    await supabase.auth.refreshSession();
+    setModalContato(false);
+    setSenhaAtual('');
+    setTelefoneOriginal(novoTelefone);
+    setEmailOriginal(email.trim().toLowerCase());
+    const mensagem = telefoneMudou && emailMudou
+      ? 'E-mail e telefone atualizados com sucesso!'
+      : telefoneMudou
+      ? 'Telefone atualizado com sucesso!'
+      : 'E-mail atualizado com sucesso!';
+    setSuccessMsg(mensagem);
+  }
+
   if (loading) {
     return (
       <div className="min-h-screen bg-[#F8F8F8] font-sans text-[#324855]">
@@ -122,7 +184,7 @@ export default function EditarDados() {
           Editar dados da conta
         </h1>
         <p className="text-sm text-gray-500 mb-8 font-medium">
-          Atualize suas informações pessoais de identificação.
+          Atualize seu nome, e-mail, telefone e informações do perfil.
         </p>
 
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-8">
@@ -153,21 +215,6 @@ export default function EditarDados() {
               />
             </div>
 
-            <div>
-              <label className="block text-xs font-bold text-gray-600 mb-2">
-                E-mail (somente leitura)
-              </label>
-              <input
-                type="email"
-                disabled
-                value={email}
-                className="w-full border border-gray-200 bg-gray-100 rounded-xl px-4 py-3.5 text-sm text-gray-500 font-medium cursor-not-allowed"
-              />
-              <p className="text-[11px] text-gray-400 mt-1.5">
-                O e-mail da conta está vinculado às suas credenciais de acesso e não pode ser alterado diretamente aqui.
-              </p>
-            </div>
-
             <div className="pt-4 flex gap-3">
               <Link
                 href="/minha-conta"
@@ -185,7 +232,78 @@ export default function EditarDados() {
             </div>
           </form>
         </div>
+
+        <section className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 mt-6">
+          <h2 className="font-extrabold text-lg text-[#324855]">E-mail e telefone</h2>
+          <p className="text-sm text-slate-500 mt-1">
+            Mantenha seus dados de contato atualizados. Por segurança, pediremos sua senha atual ao salvar.
+          </p>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-5">
+            <div>
+              <label htmlFor="email-acesso" className="block text-sm font-semibold text-[#324855] mb-1.5">E-mail de acesso</label>
+              <input
+                id="email-acesso"
+                value={email}
+                onChange={(e)=>setEmail(e.target.value)}
+                type="email"
+                placeholder="seuemail@exemplo.com"
+                className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 focus:border-[#E35336] focus:ring-2 focus:ring-[#FFD0C7] outline-none"
+              />
+            </div>
+            <div>
+              <label htmlFor="telefone-contato" className="block text-sm font-semibold text-[#324855] mb-1.5">Telefone de contato</label>
+              <input
+                id="telefone-contato"
+                value={telefone}
+                onChange={(e)=>setTelefone(formatarTelefone(e.target.value))}
+                inputMode="tel"
+                maxLength={15}
+                placeholder="(00) 00000-0000"
+                className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 focus:border-[#E35336] focus:ring-2 focus:ring-[#FFD0C7] outline-none"
+              />
+            </div>
+          </div>
+          <div className="border-t border-slate-100 pt-4 mt-5">
+            <button
+              type="button"
+              onClick={abrirModalContato}
+              className="bg-[#324855] hover:bg-[#263842] text-white text-sm font-bold px-5 py-2.5 rounded-xl"
+            >
+              Salvar alterações
+            </button>
+          </div>
+        </section>
       </main>
+
+      {modalContato && (
+        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full">
+            <h2 className="font-extrabold text-lg">Confirme sua senha atual</h2>
+            <div className="relative mt-4">
+              <input
+                required
+                type={mostrarSenha?'text':'password'}
+                value={senhaAtual}
+                onChange={(e)=>setSenhaAtual(e.target.value)}
+                className="w-full border rounded-xl px-3 py-3 pr-12"
+              />
+              <button
+                type="button"
+                aria-label={mostrarSenha?'Ocultar senha':'Mostrar senha'}
+                onClick={()=>setMostrarSenha((v)=>!v)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#E35336]"
+              >
+                {mostrarSenha?'◉':'◎'}
+              </button>
+            </div>
+            {feedbackContato && <p className="text-xs font-bold text-red-700 mt-3">{feedbackContato}</p>}
+            <div className="flex gap-2 justify-end mt-5">
+              <button type="button" onClick={()=>setModalContato(false)} className="border px-4 py-2 rounded-lg text-xs font-bold">Cancelar</button>
+              <button type="button" onClick={salvarContato} className="bg-[#E35336] text-white px-4 py-2 rounded-lg text-xs font-bold">Confirmar</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

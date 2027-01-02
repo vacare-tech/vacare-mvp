@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import BotaoNotificacoes from '@/components/BotaoNotificacoes';
 import { supabase } from '@/lib/supabase';
+import AvatarUsuario from '@/components/AvatarUsuario';
 
 export default function Navbar() {
   const [user, setUser] = useState(null);
@@ -12,6 +13,7 @@ export default function Navbar() {
   const [orgRecord, setOrgRecord] = useState(null);
   const [orgLoaded, setOrgLoaded] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [fotoUrl, setFotoUrl] = useState('');
 
   useEffect(() => {
     async function carregarContexto(userId) {
@@ -19,6 +21,7 @@ export default function Navbar() {
       setOrgRecord(null);
       setIsAdmin(false);
       if (!userId) {
+        setFotoUrl('');
         setOrgLoaded(true);
         return;
       }
@@ -42,6 +45,12 @@ export default function Navbar() {
         setIsAdmin(Boolean(adminData));
       }
       setOrgLoaded(true);
+      const { data: perfil } = await supabase
+        .from('perfis')
+        .select('foto_url')
+        .eq('id', userId)
+        .maybeSingle();
+      setFotoUrl(perfil?.foto_url || '');
     }
 
     async function getAuthUser() {
@@ -58,6 +67,11 @@ export default function Navbar() {
 
     getAuthUser();
 
+    function atualizarFoto(event) {
+      setFotoUrl(event?.detail?.foto_url || '');
+    }
+    window.addEventListener('vacare:perfil-atualizado', atualizarFoto);
+
     const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
       setUser(session?.user ?? null);
       await carregarContexto(session?.user?.id);
@@ -65,6 +79,7 @@ export default function Navbar() {
 
     return () => {
       subscription?.unsubscribe();
+      window.removeEventListener('vacare:perfil-atualizado', atualizarFoto);
     };
   }, []);
 
@@ -123,18 +138,16 @@ export default function Navbar() {
             <div id="user-menu-container" className="relative">
               <button
                 onClick={() => setDropdownOpen(!dropdownOpen)}
-                className="w-10 h-10 rounded-full bg-[#FFD0C7] text-[#E35336] font-extrabold flex items-center justify-center text-base shadow-sm focus:outline-none hover:ring-2 hover:ring-[#E35336] transition cursor-pointer"
+                className="w-10 h-10 rounded-full overflow-hidden shadow-sm focus:outline-none hover:ring-2 hover:ring-[#E35336] transition cursor-pointer"
                 title={fullName}
               >
-                {initial}
+                <AvatarUsuario fotoUrl={fotoUrl} nome={fullName} tamanho={40} />
               </button>
 
               {dropdownOpen && (
                 <div className="absolute right-0 mt-2 w-[min(22rem,calc(100vw-2rem))] max-h-[calc(100vh-6rem)] overflow-y-auto bg-white rounded-2xl shadow-xl border border-gray-100 py-3 z-50 text-left">
                   <div className="px-4 pb-3 border-b border-gray-100 flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-[#FFD0C7] text-[#E35336] font-extrabold flex items-center justify-center text-base shrink-0">
-                      {initial}
-                    </div>
+                    <AvatarUsuario fotoUrl={fotoUrl} nome={fullName} tamanho={40} />
                     <div className="overflow-hidden">
                       <p className="font-bold text-sm text-[#324855] truncate" title={fullName}>{fullName}</p>
                       <p className="text-xs text-gray-500 truncate" title={user?.email}>{user?.email}</p>

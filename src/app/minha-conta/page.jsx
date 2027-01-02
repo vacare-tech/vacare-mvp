@@ -1,26 +1,22 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import { supabase } from '@/lib/supabase';
-import { formatarCPF, mascararCPF, limparCPF, validarCPF, formatarTelefone, limparDigitos, telefoneValido } from '@/lib/validacoesViajante';
+import { formatarCPF, mascararCPF, limparCPF, validarCPF } from '@/lib/validacoesViajante';
 import { buscarEstadoCpf } from '@/lib/cpfUsuario';
+import AvatarUsuario from '@/components/AvatarUsuario';
+import { validarFotoPerfil } from '@/lib/validacaoImagem';
 
 export default function MinhaConta() {
   const router = useRouter();
   const [loading, setLoading] = useState(true);
   const [perfil, setPerfil] = useState(null);
   const [cpf, setCpf] = useState('');
-  const [email, setEmail] = useState('');
-  const [telefone, setTelefone] = useState('');
-  const [senhaAtual, setSenhaAtual] = useState('');
-  const [mostrarSenha, setMostrarSenha] = useState(false);
-  const [modalContato, setModalContato] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [tipoFeedback, setTipoFeedback] = useState('sucesso');
-  const [feedbackContato, setFeedbackContato] = useState('');
   const [toast, setToast] = useState(null);
   const [modalEncerrar, setModalEncerrar] = useState(false);
   const [carregandoPendencias, setCarregandoPendencias] = useState(false);
@@ -31,9 +27,66 @@ export default function MinhaConta() {
   const [confirmacaoEncerrar, setConfirmacaoEncerrar] = useState('');
   const [erroEncerrar, setErroEncerrar] = useState('');
   const [salvandoEncerrar, setSalvandoEncerrar] = useState(false);
+  const [fotoPreview, setFotoPreview] = useState('');
+  const [fotoFile, setFotoFile] = useState(null);
+  const [erroFoto, setErroFoto] = useState('');
+  const [uploadingFoto, setUploadingFoto] = useState(false);
+  const inputFotoRef = useRef(null);
 
   function pluralizar(qtd, singular, plural) {
     return `${qtd} ${qtd === 1 ? singular : plural}`;
+  }
+
+  async function enviarFotoPerfil() {
+    if (!fotoFile) return;
+    setUploadingFoto(true);
+    setErroFoto('');
+    try {
+      const { data:{session} } = await supabase.auth.getSession();
+      const form = new FormData();
+      form.append('imagem', fotoFile);
+      const response = await fetch('/api/upload/foto-perfil', {
+        method:'POST',
+        headers:{ Authorization:`Bearer ${session?.access_token || ''}` },
+        body:form,
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.erro || 'Não foi possível enviar a foto.');
+      setFotoPreview(data.url);
+      setFotoFile(null);
+      if (inputFotoRef.current) inputFotoRef.current.value = '';
+      setPerfil((p) => ({ ...(p || {}), foto_url:data.url }));
+      window.dispatchEvent(new CustomEvent('vacare:perfil-atualizado', { detail:{ foto_url:data.url } }));
+      setToast({ tipo:'sucesso', texto:'Foto de perfil atualizada!' });
+    } catch (error) {
+      setErroFoto(error.message || 'Não foi possível enviar a foto.');
+    } finally {
+      setUploadingFoto(false);
+    }
+  }
+
+  async function removerFotoPerfil() {
+    setUploadingFoto(true);
+    setErroFoto('');
+    try {
+      const { data:{session} } = await supabase.auth.getSession();
+      const response = await fetch('/api/upload/foto-perfil', {
+        method:'DELETE',
+        headers:{ Authorization:`Bearer ${session?.access_token || ''}` },
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.erro || 'Não foi possível remover a foto.');
+      setFotoPreview('');
+      setFotoFile(null);
+      if (inputFotoRef.current) inputFotoRef.current.value = '';
+      setPerfil((p) => ({ ...(p || {}), foto_url:null }));
+      window.dispatchEvent(new CustomEvent('vacare:perfil-atualizado', { detail:{ foto_url:null } }));
+      setToast({ tipo:'sucesso', texto:'Foto removida!' });
+    } catch (error) {
+      setErroFoto(error.message || 'Não foi possível remover a foto.');
+    } finally {
+      setUploadingFoto(false);
+    }
   }
 
   function resumoPendencias(p) {
@@ -71,8 +124,7 @@ export default function MinhaConta() {
           cpf: estadoCpf.cpf || data?.cpf || '',
         }));
         setCpf(formatarCPF(estadoCpf.cpf || data?.cpf || ''));
-        setEmail(session.user.email || '');
-        setTelefone(formatarTelefone(data?.whatsapp || data?.telefone || session.user.user_metadata?.phone || ''));
+        setFotoPreview(data?.foto_url || '');
       } catch (err) {
         console.error('Erro ao carregar dados da conta:', err);
       } finally {
@@ -133,78 +185,55 @@ export default function MinhaConta() {
     setToast({ tipo:'sucesso', texto:'CPF salvo com sucesso!' });
   }
 
-  async function salvarContato() {
-    setFeedbackContato('');
-    const novoTelefone = limparDigitos(telefone);
-    if (novoTelefone && !telefoneValido(novoTelefone)) {
-      setFeedbackContato('Telefone deve ter 10 ou 11 dígitos.');
-      return;
-    }
-
-    async function abrirEncerramento() {
-      setModalEncerrar(true);
-      setCarregandoPendencias(true);
-      setPendenciasConta(null);
-      setErroEncerrar('');
-      setSenhaEncerrar('');
-      setConfirmacaoEncerrar('');
-      try {
-        const { data:{session} } = await supabase.auth.getSession();
-        const response = await fetch('/api/minha-conta/pendencias', {
-          headers:{ Authorization:`Bearer ${session?.access_token || ''}` },
-        });
-        const data = await response.json();
-        if (!response.ok || !data.ok) throw new Error(data.erro || 'Não foi possível consultar pendências.');
-        setEhAdmin(Boolean(data.ehAdmin));
-        setPendenciasConta(data.pendencias);
-      } catch (error) {
-        setErroEncerrar(error.message || 'Não foi possível consultar pendências.');
-      } finally {
-        setCarregandoPendencias(false);
+  async function abrirEncerramento() {
+    setModalEncerrar(true);
+    setCarregandoPendencias(true);
+    setPendenciasConta(null);
+    setErroEncerrar('');
+    setSenhaEncerrar('');
+    setConfirmacaoEncerrar('');
+    try {
+      const { data:{session} } = await supabase.auth.getSession();
+      const response = await fetch('/api/minha-conta/pendencias', {
+        headers:{ Authorization:`Bearer ${session?.access_token || ''}` },
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) {
+        throw new Error(data.erro || 'Não foi possível consultar pendências.');
       }
+      setEhAdmin(Boolean(data.ehAdmin));
+      setPendenciasConta(data.pendencias);
+    } catch (error) {
+      setErroEncerrar(error.message || 'Não foi possível consultar pendências.');
+    } finally {
+      setCarregandoPendencias(false);
     }
+  }
 
-    async function confirmarEncerramento() {
-      setErroEncerrar('');
-      setSalvandoEncerrar(true);
-      try {
-        const { data:{session} } = await supabase.auth.getSession();
-        const response = await fetch('/api/minha-conta/encerrar', {
-          method:'POST',
-          headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${session?.access_token || ''}` },
-          body:JSON.stringify({ senhaAtual:senhaEncerrar, confirmacao:confirmacaoEncerrar }),
-        });
-        const data = await response.json();
-        if (!response.ok || !data.ok) {
-          setErroEncerrar(data.erro || 'Não foi possível encerrar a conta.');
-          if (data.pendencias) setPendenciasConta(data.pendencias);
-          return;
-        }
-        await supabase.auth.signOut();
-        router.push('/?conta_encerrada=1');
-      } catch (error) {
-        setErroEncerrar(error.message || 'Não foi possível encerrar a conta.');
-      } finally {
-        setSalvandoEncerrar(false);
+  async function confirmarEncerramento() {
+    setErroEncerrar('');
+    setSalvandoEncerrar(true);
+    try {
+      const { data:{session} } = await supabase.auth.getSession();
+      const response = await fetch('/api/minha-conta/encerrar', {
+        method:'POST',
+        headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${session?.access_token || ''}` },
+        body:JSON.stringify({ senhaAtual:senhaEncerrar, confirmacao:confirmacaoEncerrar }),
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) {
+        setErroEncerrar(data.erro || 'Não foi possível encerrar a conta.');
+        if (data.pendencias) setPendenciasConta(data.pendencias);
+        return;
       }
+
+      await supabase.auth.signOut();
+      router.push('/?conta_encerrada=1');
+    } catch (error) {
+      setErroEncerrar(error.message || 'Não foi possível encerrar a conta.');
+    } finally {
+      setSalvandoEncerrar(false);
     }
-    const { data:{session} } = await supabase.auth.getSession();
-    const response = await fetch('/api/minha-conta/atualizar-contato',{
-      method:'POST',
-      headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${session.access_token}` },
-      body:JSON.stringify({ senhaAtual, novoEmail:email, novoTelefone }),
-    });
-    const data = await response.json();
-    if (!response.ok || !data.ok) {
-      setFeedbackContato(data.erro || 'Não foi possível atualizar.');
-      return;
-    }
-    await supabase.auth.refreshSession();
-    setModalContato(false);
-    setSenhaAtual('');
-    setFeedback('Dados de contato atualizados com sucesso!');
-    setFeedbackContato('Dados de contato atualizados com sucesso!');
-    setToast({ tipo:'sucesso', texto:'Dados de contato atualizados!' });
   }
 
   return (
@@ -241,23 +270,48 @@ export default function MinhaConta() {
         </section>
 
         <section className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 mb-6">
-          <h2 className="font-extrabold text-lg text-[#324855]">E-mail e telefone</h2>
-          <p className="text-sm text-slate-500 mt-1">
-            Mantenha seus dados de contato atualizados. Por segurança, pediremos sua senha atual ao salvar.
-          </p>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-5">
+          <h2 className="font-extrabold text-lg text-[#324855]">Foto de Perfil</h2>
+          <div className="flex items-center gap-4 mt-4">
+            <AvatarUsuario fotoUrl={fotoPreview} nome={perfil?.nome || perfil?.email || 'Usuário'} tamanho={88} />
             <div>
-              <label htmlFor="email-acesso" className="block text-sm font-semibold text-[#324855] mb-1.5">E-mail de acesso</label>
-              <input id="email-acesso" value={email} onChange={(e)=>setEmail(e.target.value)} type="email" placeholder="seuemail@exemplo.com" className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 focus:border-[#E35336] focus:ring-2 focus:ring-[#FFD0C7] outline-none" />
+              <label
+                htmlFor="foto-perfil-minha-conta"
+                className="inline-flex items-center justify-center bg-[#E35336] hover:bg-[#c94429] text-white font-bold text-sm px-5 py-2.5 rounded-xl cursor-pointer"
+              >
+                {fotoPreview ? 'Alterar foto de perfil' : 'Adicionar foto de perfil'}
+              </label>
+              <input
+                ref={inputFotoRef}
+                id="foto-perfil-minha-conta"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const resultado = await validarFotoPerfil(file);
+                  if (!resultado.ok) {
+                    setErroFoto(resultado.erro);
+                    e.target.value = '';
+                    return;
+                  }
+                  setErroFoto('');
+                  setFotoFile(file);
+                  setFotoPreview(URL.createObjectURL(file));
+                }}
+                className="sr-only"
+              />
+              {fotoPreview && (
+                <button type="button" onClick={removerFotoPerfil} className="block text-xs font-bold text-red-600 mt-2">
+                  Remover foto
+                </button>
+              )}
+              {fotoFile && (
+                <button type="button" onClick={enviarFotoPerfil} disabled={uploadingFoto} className="block text-xs font-bold text-[#324855] mt-2">
+                  {uploadingFoto ? 'Enviando...' : 'Salvar foto'}
+                </button>
+              )}
+              {erroFoto && <p className="text-xs text-red-700 mt-2">{erroFoto}</p>}
             </div>
-            <div>
-              <label htmlFor="telefone-contato" className="block text-sm font-semibold text-[#324855] mb-1.5">Telefone / WhatsApp</label>
-              <input id="telefone-contato" value={telefone} onChange={(e)=>setTelefone(formatarTelefone(e.target.value))} inputMode="tel" maxLength={15} placeholder="(00) 00000-0000" className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 focus:border-[#E35336] focus:ring-2 focus:ring-[#FFD0C7] outline-none" />
-            </div>
-          </div>
-          <div className="border-t border-slate-100 pt-4 mt-5 flex flex-col sm:flex-row sm:items-center gap-3">
-            <button type="button" onClick={()=>{setFeedbackContato(''); setModalContato(true);}} className="bg-[#324855] hover:bg-[#263842] text-white text-sm font-bold px-5 py-2.5 rounded-xl">Salvar alterações</button>
-            {feedbackContato && <p className={`text-xs font-bold ${feedbackContato.includes('sucesso') ? 'text-emerald-700' : 'text-red-700'}`}>{feedbackContato}</p>}
           </div>
         </section>
 
@@ -272,24 +326,10 @@ export default function MinhaConta() {
                 Editar dados da conta
               </h2>
               <p className="text-xs text-gray-500 mt-1 font-medium">
-                Nome completo e informações do seu perfil
+                Nome completo, e-mail, telefone e informações do seu perfil
               </p>
             </div>
 
-            <section className="bg-white rounded-2xl border border-red-200 shadow-sm p-6 mt-6">
-              <h2 className="font-extrabold text-lg text-[#324855]">Zona de atenção</h2>
-              <p className="text-sm text-gray-600 mt-2">
-                Encerrar sua conta remove seus dados auxiliares e, quando houver histórico,
-                anonimizamos os dados pessoais preservando registros legais e operacionais.
-              </p>
-              <button
-                type="button"
-                onClick={abrirEncerramento}
-                className="mt-4 border border-red-300 text-red-700 hover:bg-red-50 font-bold text-sm px-5 py-2.5 rounded-xl"
-              >
-                Encerrar minha conta
-              </button>
-            </section>
             <span className="text-[#E35336] text-xl font-bold group-hover:translate-x-1 transition-transform">
               →
             </span>
@@ -368,25 +408,22 @@ export default function MinhaConta() {
           </Link>
         </div>
 
+        <section className="bg-white rounded-2xl border border-red-200 shadow-sm p-6 mt-6">
+          <h2 className="font-extrabold text-lg text-[#324855]">Zona de atenção</h2>
+          <p className="text-sm text-gray-600 mt-2">
+            Encerrar sua conta remove seus dados auxiliares e, quando houver histórico,
+            anonimizamos os dados pessoais preservando registros legais e operacionais.
+          </p>
+          <button
+            type="button"
+            onClick={abrirEncerramento}
+            className="mt-4 border border-red-300 text-red-700 hover:bg-red-50 font-bold text-sm px-5 py-2.5 rounded-xl"
+          >
+            Encerrar minha conta
+          </button>
+        </section>
+
       </main>
-      {modalContato && (
-        <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl p-6 max-w-md w-full">
-            <h2 className="font-extrabold text-lg">Confirme sua senha atual</h2>
-            <div className="relative mt-4">
-              <input type={mostrarSenha?'text':'password'} value={senhaAtual} onChange={(e)=>setSenhaAtual(e.target.value)} className="w-full border rounded-xl px-3 py-3 pr-12" />
-              <button type="button" aria-label={mostrarSenha?'Ocultar senha':'Mostrar senha'} onClick={()=>setMostrarSenha((v)=>!v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#E35336]">
-                {mostrarSenha?'◉':'◎'}
-              </button>
-            </div>
-            {feedbackContato && <p className="text-xs font-bold text-red-700 mt-3">{feedbackContato}</p>}
-            <div className="flex gap-2 justify-end mt-5">
-              <button type="button" onClick={()=>setModalContato(false)} className="border px-4 py-2 rounded-lg text-xs font-bold">Cancelar</button>
-              <button type="button" onClick={salvarContato} className="bg-[#E35336] text-white px-4 py-2 rounded-lg text-xs font-bold">Confirmar</button>
-            </div>
-          </div>
-        </div>
-      )}
       {toast && (
         <div className={`fixed bottom-5 right-5 z-50 rounded-xl px-4 py-3 text-sm font-bold text-white shadow-lg ${toast.tipo==='sucesso'?'bg-emerald-600':'bg-red-600'}`}>
           {toast.texto}

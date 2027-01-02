@@ -7,6 +7,7 @@ import Navbar from '@/components/Navbar';
 import SeletorCidade from '@/components/SeletorCidade';
 import { supabase } from '@/lib/supabase';
 import { buscarEstadoCpf } from '@/lib/cpfUsuario';
+import { validarImagemBanner } from '@/lib/validacaoImagem';
 
 function dataLocalIso(data = new Date()) {
   const ano = data.getFullYear();
@@ -66,12 +67,39 @@ export default function NovaExcursao() {
   const [aprovacao, setAprovacao] = useState('automatica');
   const [status, setStatus] = useState('em_analise');
   const [imagemUrl, setImagemUrl] = useState('');
+  const [bannerFile, setBannerFile] = useState(null);
+  const [bannerPreview, setBannerPreview] = useState('');
+  const [uploadingBanner, setUploadingBanner] = useState(false);
+  const [erroBanner, setErroBanner] = useState('');
   const [descricao, setDescricao] = useState('');
   const [dataCorte, setDataCorte] = useState('');
   const [valorSinal, setValorSinal] = useState('');
   const hoje = dataLocalIso();
   const maxDataIda = somarAnos(hoje, 2);
   const maxDataVolta = dataIda ? somarDias(dataIda, 90) : '';
+
+  async function enviarBanner(file) {
+    setUploadingBanner(true);
+    setErroBanner('');
+    try {
+      const { data:{session} } = await supabase.auth.getSession();
+      const form = new FormData();
+      form.append('imagem', file);
+      const response = await fetch('/api/upload/banner-excursao', {
+        method:'POST',
+        headers:{ Authorization:`Bearer ${session?.access_token || ''}` },
+        body:form,
+      });
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.erro || 'Não foi possível enviar o banner.');
+      setImagemUrl(data.url);
+      setBannerFile(null);
+    } catch (error) {
+      setErroBanner(error.message || 'Não foi possível enviar o banner.');
+    } finally {
+      setUploadingBanner(false);
+    }
+  }
 
   useEffect(() => {
     async function verificarPermissao() {
@@ -194,6 +222,23 @@ export default function NovaExcursao() {
 
     setSalvando(true);
     try {
+      let urlFinal = imagemUrl.trim() || null;
+      if (bannerFile) {
+        setUploadingBanner(true);
+        const { data:{session} } = await supabase.auth.getSession();
+        const form = new FormData();
+        form.append('imagem', bannerFile);
+        const uploadResponse = await fetch('/api/upload/banner-excursao', {
+          method:'POST',
+          headers:{ Authorization:`Bearer ${session?.access_token || ''}` },
+          body:form,
+        });
+        const uploadData = await uploadResponse.json();
+        if (!uploadResponse.ok || !uploadData.ok) {
+          throw new Error(uploadData.erro || 'Não foi possível enviar o banner.');
+        }
+        urlFinal = uploadData.url;
+      }
       const { error: insertError } = await supabase.from('excursoes').insert([
         {
           organizador_id: org.id,
@@ -216,7 +261,7 @@ export default function NovaExcursao() {
               : status === 'rascunho'
               ? 'rascunho'
               : 'publicada',
-          imagem_url: imagemUrl.trim() || null,
+          imagem_url: urlFinal,
           descricao: descricao.trim() || null,
           data_corte: dataCorte || null,
           valor_sinal: valorSinalNum,
@@ -231,6 +276,7 @@ export default function NovaExcursao() {
       setErro('Não foi possível salvar a excursão. Verifique os dados e tente novamente.');
     } finally {
       setSalvando(false);
+      setUploadingBanner(false);
     }
   }
 
@@ -528,15 +574,53 @@ export default function NovaExcursao() {
 
             <div>
               <label className="block text-xs font-bold text-[#324855] uppercase tracking-wider mb-1.5">
-                URL da imagem de capa (opcional)
+                Banner da excursão (opcional)
+              </label>
+              <p className="text-xs text-gray-500 mb-2">
+                Mínimo 600×400 px • JPG, PNG ou WebP até 4 MB
+              </p>
+              {bannerPreview && (
+                <img src={bannerPreview} alt="Prévia do banner" className="w-full h-56 object-cover rounded-xl border border-gray-200 mb-3" />
+              )}
+              <label
+                htmlFor="banner-excursao-nova"
+                className="inline-flex items-center justify-center bg-[#E35336] hover:bg-[#c94429] text-white font-bold text-sm px-5 py-2.5 rounded-xl cursor-pointer"
+              >
+                {uploadingBanner ? 'Enviando imagem...' : bannerPreview ? 'Trocar imagem' : 'Fazer upload da imagem'}
               </label>
               <input
-                type="url"
-                value={imagemUrl}
-                onChange={(e) => setImagemUrl(e.target.value)}
-                placeholder="https://..."
-                className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#E35336]"
+                id="banner-excursao-nova"
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const resultado = await validarImagemBanner(file);
+                  if (!resultado.ok) {
+                    setErroBanner(resultado.erro);
+                    return;
+                  }
+                  setErroBanner('');
+                  setBannerFile(file);
+                  setBannerPreview(URL.createObjectURL(file));
+                  await enviarBanner(file);
+                }}
+                className="sr-only"
               />
+              {bannerPreview && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBannerFile(null);
+                    setBannerPreview('');
+                    setImagemUrl('');
+                  }}
+                  className="text-xs font-bold text-red-600 mt-2"
+                >
+                  Remover imagem
+                </button>
+              )}
+              {erroBanner && <p className="text-xs text-red-700 font-bold mt-2">{erroBanner}</p>}
             </div>
 
             <div>

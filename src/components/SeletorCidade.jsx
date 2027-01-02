@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 // Cache em memória: assim a mesma UF não faz a requisição do IBGE várias vezes.
 const cacheEstados = { data: null, promise: null };
@@ -60,18 +60,23 @@ export default function SeletorCidade({
   required = false,
 }) {
   const id = useId();
+  const estadoInicialRef = useRef(interpretarValorInicial(value));
+  const ultimoValorEmitidoRef = useRef(value || '');
   const [estados, setEstados] = useState([]);
   const [municipios, setMunicipios] = useState([]);
-  const [uf, setUf] = useState('');
-  const [municipio, setMunicipio] = useState('');
-  const [referencia, setReferencia] = useState('');
+  const [uf, setUf] = useState(estadoInicialRef.current.uf);
+  const [municipio, setMunicipio] = useState(estadoInicialRef.current.municipio);
+  const [referencia, setReferencia] = useState(estadoInicialRef.current.referencia);
   const [erro, setErro] = useState('');
 
   useEffect(() => {
+    const valorAtual = value || '';
+    if (valorAtual === ultimoValorEmitidoRef.current) return;
     const inicial = interpretarValorInicial(value);
     setUf(inicial.uf);
     setMunicipio(inicial.municipio);
     setReferencia(inicial.referencia);
+    ultimoValorEmitidoRef.current = valorAtual;
   }, [value]);
 
   useEffect(() => {
@@ -92,9 +97,15 @@ export default function SeletorCidade({
 
   function montarTexto(novaUf, novoMunicipio, novaReferencia) {
     const cidade = String(novoMunicipio || '').trim();
-    if (!novaUf || !cidade) return cidade;
+    if (!novaUf) return cidade;
+    if (!cidade) return '';
     const referenciaLimpa = String(novaReferencia || '').trim();
     return `${referenciaLimpa ? `${referenciaLimpa}, ` : ''}${cidade} - ${novaUf}`;
+  }
+
+  function emitirValor(novoValor) {
+    ultimoValorEmitidoRef.current = novoValor;
+    onChange(novoValor);
   }
 
   function alterarUf(novaUf) {
@@ -102,19 +113,19 @@ export default function SeletorCidade({
     setMunicipio('');
     setReferencia('');
     setErro('');
-    onChange('');
+    emitirValor('');
   }
 
   function alterarMunicipio(novoMunicipio) {
     setMunicipio(novoMunicipio);
     setErro('');
-    onChange(montarTexto(uf, novoMunicipio, referencia));
+    emitirValor(montarTexto(uf, novoMunicipio, referencia));
   }
 
   function alterarReferencia(novaReferencia) {
     setReferencia(novaReferencia);
     setErro('');
-    onChange(montarTexto(uf, municipio, novaReferencia));
+    emitirValor(montarTexto(uf, municipio, novaReferencia));
   }
 
   return (

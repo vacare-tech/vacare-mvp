@@ -41,6 +41,14 @@ export async function POST(request) {
     const emailAtual = String(data.user.email || '').trim().toLowerCase();
     const novoEmail = String(body?.novoEmail || '').trim().toLowerCase();
     const novoTelefone = String(body?.novoTelefone || '').replace(/\D/g, '');
+    const { data: perfilAtual } = await supabaseAdmin
+      .from('perfis')
+      .select('whatsapp,telefone')
+      .eq('id', data.user.id)
+      .maybeSingle();
+    const telefoneAtual = String(
+      perfilAtual?.whatsapp || perfilAtual?.telefone || data.user.user_metadata?.phone || ''
+    ).replace(/\D/g, '');
 
     if (!senhaAtual) {
       return NextResponse.json({ ok: false, erro: 'Informe a senha atual.' }, { status: 400 });
@@ -53,7 +61,7 @@ export async function POST(request) {
     }
 
     const mudouEmail = Boolean(novoEmail && novoEmail !== emailAtual);
-    const mudouTelefone = Boolean(novoTelefone);
+    const mudouTelefone = Boolean(novoTelefone && novoTelefone !== telefoneAtual);
     if (!mudouEmail && !mudouTelefone) {
       return NextResponse.json({ ok: false, erro: 'Nenhuma alteração de contato informada.' }, { status: 400 });
     }
@@ -80,7 +88,7 @@ export async function POST(request) {
     const novoMetadata = {
       ...(data.user.user_metadata || {}),
       email: emailFinal,
-      ...(mudouTelefone ? { phone: novoTelefone, whatsapp: novoTelefone } : {}),
+      ...(novoTelefone ? { phone: novoTelefone, whatsapp: novoTelefone } : {}),
     };
 
     const authPayload = {
@@ -104,7 +112,7 @@ export async function POST(request) {
 
     // Sincroniza em public.perfis (se as colunas existirem) e em public.organizadores.
     const orgUpdate = {};
-    if (mudouTelefone) {
+    if (novoTelefone) {
       await atualizarColunaOpcionalPerfil(data.user.id, 'whatsapp', novoTelefone);
       await atualizarColunaOpcionalPerfil(data.user.id, 'telefone', novoTelefone);
       orgUpdate.whatsapp = novoTelefone;

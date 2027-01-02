@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { randomUUID } from 'crypto';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { limparCPF, validarCPF } from '@/lib/validacoesViajante';
 import { verificarCpfBloqueado } from '@/lib/cpfBlocklist';
@@ -16,7 +17,16 @@ function erroDuplicidade(mensagem) {
 export async function POST(request) {
   let novoUserId = null;
   try {
-    const body = await request.json();
+    const contentType = request.headers.get('content-type') || '';
+    let body = {};
+    let fotoFile = null;
+    if (contentType.includes('multipart/form-data')) {
+      const form = await request.formData();
+      body = Object.fromEntries(form.entries());
+      fotoFile = form.get('foto');
+    } else {
+      body = await request.json();
+    }
     const nome = String(body?.nome || '').trim().replace(/\s+/g, ' ');
     const cpf = limparCPF(body?.cpf);
     const telefone = String(body?.telefone || '').replace(/\D/g, '');
@@ -162,6 +172,33 @@ export async function POST(request) {
         status:'pendente',
       }]);
     if (organizadorError) throw organizadorError;
+    let fotoUrl = null;
+    if (fotoFile instanceof File) {
+      const bytes = new Uint8Array(await fotoFile.arrayBuffer());
+      const magic =
+        bytes[0] === 0xff && bytes[1] === 0xd8 ? 'image/jpeg' :
+        bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 ? 'image/png' :
+        String.fromCharCode(...bytes.slice(0,4)) === 'RIFF' &&
+        String.fromCharCode(...bytes.slice(8,12)) === 'WEBP' ? 'image/webp' : '';
+      const ext =
+        fotoFile.type === 'image/jpeg' ? 'jpg' :
+        fotoFile.type === 'image/png' ? 'png' :
+        fotoFile.type === 'image/webp' ? 'webp' : '';
+      if (!ext || magic !== fotoFile.type || fotoFile.size > 4 * 1024 * 1024) {
+        throw new Error('Foto inválida.');
+      }
+      const path = `${novoUserId}/${Date.now()}-${randomUUID()}.${ext}`;
+      const { error: uploadError } = await supabaseAdmin.storage
+        .from('organizadores-fotos')
+        .upload(path, fotoFile, { contentType:fotoFile.type, upsert:false });
+      if (uploadError) throw uploadError;
+      const { data: publicData } = supabaseAdmin.storage
+        .from('organizadores-fotos')
+        .getPublicUrl(path);
+      fotoUrl = publicData.publicUrl;
+      await supabaseAdmin.from('organizadores').update({ foto_url:fotoUrl }).eq('user_id', novoUserId);
+      await supabaseAdmin.from('perfis').update({ foto_url:fotoUrl }).eq('id', novoUserId);
+    }
 
     return NextResponse.json({
       ok:true,

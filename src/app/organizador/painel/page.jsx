@@ -370,12 +370,20 @@ export default function PainelOrganizador() {
             </p>
           </div>
 
-          <Link
-            href={!isAdmin && !temCpf ? '/minha-conta#cpf' : '/organizador/excursoes/nova'}
-            className="inline-flex items-center justify-center bg-[#E35336] hover:bg-[#c84126] text-white font-bold text-sm px-6 py-3.5 rounded-xl shadow-sm transition cursor-pointer"
-          >
-            {!isAdmin && !temCpf ? 'Completar CPF para criar excursão' : '+ Nova excursão'}
-          </Link>
+          <div className="flex flex-col items-start sm:items-end gap-3">
+            <Link
+              href="/minha-conta"
+              className="text-xs font-bold text-[#324855] underline"
+            >
+              Gerenciar foto em Minha Conta
+            </Link>
+            <Link
+              href={!isAdmin && !temCpf ? '/minha-conta#cpf' : '/organizador/excursoes/nova'}
+              className="inline-flex items-center justify-center bg-[#E35336] hover:bg-[#c84126] text-white font-bold text-sm px-6 py-3.5 rounded-xl shadow-sm transition cursor-pointer"
+            >
+              {!isAdmin && !temCpf ? 'Completar CPF para criar excursão' : '+ Nova excursão'}
+            </Link>
+          </div>
         </div>
 
         {erro && (
