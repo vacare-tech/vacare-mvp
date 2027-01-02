@@ -7,8 +7,8 @@ import Navbar from "@/components/Navbar";
 import { supabase } from "@/lib/supabase";
 import { normalizarTextoBusca, correspondeBusca } from "@/lib/normalizarBusca";
 
-// Altere este número para mudar o limite de cards por página.
-const ITENS_POR_PAGINA = 5;
+// 3 cards por linha x 5 linhas = 15 excursões por página.
+const ITENS_POR_PAGINA = 15;
 
 export default function Home() {
   const router = useRouter();
@@ -174,6 +174,7 @@ export default function Home() {
   );
 
   function buscarAgoraHero() {
+    setPaginaAtual(1);
     document.getElementById('experiencias-disponiveis')?.scrollIntoView({
       behavior:'smooth',
       block:'start',
@@ -392,25 +393,25 @@ export default function Home() {
                     </p>
                   </div>
                 )}
-                {totalPaginas > 1 && (
-                  <div className="flex flex-wrap justify-center gap-2 mt-8">
-                    <button type="button" disabled={paginaAtual===1} onClick={()=>trocarPagina(paginaAtual-1)} className="px-4 py-2 rounded-lg border border-gray-200 text-[#324855] text-xs font-bold disabled:opacity-40">
-                      Anterior
-                    </button>
-                    {Array.from({length:totalPaginas},(_,i)=>i+1).map((n)=>(
-                      <button key={n} type="button" onClick={()=>trocarPagina(n)} className={`w-9 h-9 rounded-lg text-xs font-bold ${paginaAtual===n?'bg-[#E35336] text-white':'bg-white border border-gray-200 text-[#324855]'}`}>
-                        {n}
-                      </button>
-                    ))}
-                    <button type="button" disabled={paginaAtual===totalPaginas} onClick={()=>trocarPagina(paginaAtual+1)} className="px-4 py-2 rounded-lg border border-gray-200 text-[#324855] text-xs font-bold disabled:opacity-40">
-                      Próxima
-                    </button>
-                  </div>
-                )}
               </div>
             </div>
           ))}
         </div>
+        {totalPaginas > 1 && (
+          <div className="mt-10 flex flex-nowrap items-center justify-center gap-2 overflow-x-auto">
+            <button type="button" disabled={paginaAtual===1} onClick={()=>trocarPagina(paginaAtual-1)} className="shrink-0 whitespace-nowrap px-4 py-2 rounded-lg border border-gray-200 text-[#324855] text-xs font-bold disabled:opacity-40">
+              Anterior
+            </button>
+            {Array.from({length:totalPaginas},(_,i)=>i+1).map((n)=>(
+              <button key={n} type="button" onClick={()=>trocarPagina(n)} className={`shrink-0 w-9 h-9 rounded-lg text-xs font-bold ${paginaAtual===n?'bg-[#E35336] text-white':'bg-white border border-gray-200 text-[#324855]'}`}>
+                {n}
+              </button>
+            ))}
+            <button type="button" disabled={paginaAtual===totalPaginas} onClick={()=>trocarPagina(paginaAtual+1)} className="shrink-0 whitespace-nowrap px-4 py-2 rounded-lg border border-gray-200 text-[#324855] text-xs font-bold disabled:opacity-40">
+              Próxima
+            </button>
+          </div>
+        )}
       </main>
 
       {/* Modal de Detalhes */}
