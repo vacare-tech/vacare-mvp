@@ -108,8 +108,7 @@ export default function Navbar() {
     window.location.href = "/";
   };
 
-  const fullName = user?.user_metadata?.full_name || user?.email || "Usuário";
-  const initial = fullName.charAt(0).toUpperCase();
+  const fullName = user?.user_metadata?.full_name || "Usuário";
   const organizadorAprovado = orgRecord?.status === 'aprovado';
 
   return (
@@ -150,7 +149,6 @@ export default function Navbar() {
                     <AvatarUsuario fotoUrl={fotoUrl} nome={fullName} tamanho={40} />
                     <div className="overflow-hidden">
                       <p className="font-bold text-sm text-[#324855] truncate" title={fullName}>{fullName}</p>
-                      <p className="text-xs text-gray-500 truncate" title={user?.email}>{user?.email}</p>
                     </div>
                   </div>
 

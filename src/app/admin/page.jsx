@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import { supabase } from '@/lib/supabase';
+import { mascararEmail } from '@/lib/mascaraEmail';
 
 function formatarData(data) {
   if (!data) return '-';
@@ -146,10 +147,9 @@ export default function AdminPage() {
   const [buscaUsuarios, setBuscaUsuarios] = useState('');
   const [filtroUsuarios, setFiltroUsuarios] = useState('todos');
   const [paginaUsuarios, setPaginaUsuarios] = useState(1);
-  const [usuarioSenha, setUsuarioSenha] = useState(null);
-  const [novaSenha, setNovaSenha] = useState('');
-  const [mostrarSenha, setMostrarSenha] = useState(false);
-  const [salvandoSenha, setSalvandoSenha] = useState(false);
+  const [usuarioReset, setUsuarioReset] = useState(null);
+  const [enviandoReset, setEnviandoReset] = useState(false);
+  const [feedbackReset, setFeedbackReset] = useState('');
   const [usuarioExcluir, setUsuarioExcluir] = useState(null);
   const [pendenciasExcluir, setPendenciasExcluir] = useState(null);
   const [usuarioBanir, setUsuarioBanir] = useState(null);
@@ -525,47 +525,29 @@ export default function AdminPage() {
   const inicioUsuarios = (paginaUsuariosSeguro - 1) * 20;
   const usuariosPagina = usuariosFiltrados.slice(inicioUsuarios, inicioUsuarios + 20);
 
-  function gerarSenhaTemporaria() {
-    const letras = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%';
-    let senha = '';
-    for (let i = 0; i < 12; i += 1) {
-      senha += letras.charAt(Math.floor(Math.random() * letras.length));
-    }
-    setNovaSenha(senha);
-  }
-
-  async function copiarSenha() {
-    if (!novaSenha) return;
-    await navigator.clipboard.writeText(novaSenha);
-  }
-
-  async function salvarSenha() {
-    if (novaSenha.length < 6) {
-      setErroUsuarios('A nova senha deve ter pelo menos 6 caracteres.');
-      return;
-    }
-    setSalvandoSenha(true);
+  async function enviarResetSenha() {
+    if (!usuarioReset) return;
+    setEnviandoReset(true);
+    setFeedbackReset('');
     setErroUsuarios('');
     try {
       const {
         data: { session },
       } = await supabase.auth.getSession();
-      const response = await fetch(`/api/admin/usuarios/${usuarioSenha.id}`, {
-        method: 'PATCH',
+      const response = await fetch(`/api/admin/usuarios/${usuarioReset.id}/enviar-redefinicao-senha`, {
+        method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({ novaSenha }),
       });
       const data = await response.json();
-      if (!response.ok || !data.ok) throw new Error(data.erro || 'Não foi possível alterar a senha.');
-      setUsuarioSenha(null);
-      setNovaSenha('');
+      if (!response.ok || !data.ok) throw new Error(data.erro || 'Não foi possível enviar o link.');
+      setFeedbackReset(data.mensagem || 'Link enviado.');
     } catch (error) {
-      setErroUsuarios(error.message);
+      setFeedbackReset(error.message || 'Não foi possível enviar o link.');
     } finally {
-      setSalvandoSenha(false);
+      setEnviandoReset(false);
     }
   }
 
@@ -1069,7 +1051,6 @@ export default function AdminPage() {
                     )}
                     {!carregandoUsuarios && usuariosPagina.map((usuario) => {
                       const proprioAdmin = usuario.id === adminUserId;
-                      const bloquearSenha = usuario.ehAdmin && !proprioAdmin;
                       const bloquearExcluir = usuario.ehAdmin || proprioAdmin;
                       return (
                         <article key={usuario.id} className="bg-white border border-gray-100 rounded-2xl p-5">
@@ -1164,15 +1145,13 @@ export default function AdminPage() {
                             <div className="flex flex-col gap-2 shrink-0">
                               <button
                                 type="button"
-                                disabled={bloquearSenha}
                                 onClick={() => {
-                                  setUsuarioSenha(usuario);
-                                  setNovaSenha('');
-                                  setMostrarSenha(false);
+                                  setUsuarioReset(usuario);
+                                  setFeedbackReset('');
                                 }}
                                 className="px-4 py-2 rounded-lg bg-[#324855] text-white text-xs font-bold disabled:opacity-40"
                               >
-                                Alterar senha
+                                Enviar link de redefinição
                               </button>
                               <button
                                 type="button"
@@ -1791,52 +1770,29 @@ export default function AdminPage() {
            </section>
         )}
 
-        {usuarioSenha && (
+        {usuarioReset && (
           <div className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
             <div className="bg-white rounded-2xl p-6 max-w-md w-full">
-              <h2 className="text-xl font-extrabold">Alterar senha</h2>
+              <h2 className="text-xl font-extrabold">Enviar link de redefinição</h2>
               <p className="text-sm text-gray-500 mt-2">
-                Usuário: <strong>{usuarioSenha.nome}</strong>
+                Usuário: <strong>{usuarioReset.nome}</strong>
               </p>
-              <div className="relative mt-4">
-                <input
-                  type={mostrarSenha ? 'text' : 'password'}
-                  value={novaSenha}
-                  onChange={(e) => setNovaSenha(e.target.value)}
-                  placeholder="Nova senha (mín. 6 caracteres)"
-                  className="w-full border border-gray-200 rounded-xl px-3 py-3 pr-20 text-sm"
-                />
-                <button
-                  type="button"
-                  onClick={() => setMostrarSenha((valor) => !valor)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#E35336]"
-                >
-                  {mostrarSenha ? 'Ocultar' : 'Mostrar'}
-                </button>
-              </div>
-              <div className="flex flex-wrap gap-2 mt-3">
-                <button
-                  type="button"
-                  onClick={gerarSenhaTemporaria}
-                  className="px-3 py-2 rounded-lg border border-gray-200 text-xs font-bold"
-                >
-                  Gerar senha temporária
-                </button>
-                <button
-                  type="button"
-                  disabled={!novaSenha}
-                  onClick={copiarSenha}
-                  className="px-3 py-2 rounded-lg border border-gray-200 text-xs font-bold disabled:opacity-40"
-                >
-                  Copiar
-                </button>
-              </div>
+              <p className="text-sm text-gray-600 mt-3">
+                Será enviado um link diretamente para o e-mail cadastrado:
+                <strong> {mascararEmail(usuarioReset.email)}</strong>.
+                O administrador não terá acesso à senha do usuário.
+              </p>
+              {feedbackReset && (
+                <p className={`text-xs font-bold mt-3 ${feedbackReset.includes('enviado') ? 'text-emerald-700' : 'text-red-700'}`}>
+                  {feedbackReset}
+                </p>
+              )}
               <div className="flex justify-end gap-2 mt-5">
                 <button
                   type="button"
                   onClick={() => {
-                    setUsuarioSenha(null);
-                    setNovaSenha('');
+                    setUsuarioReset(null);
+                    setFeedbackReset('');
                   }}
                   className="px-4 py-2 rounded-lg border border-gray-200 text-xs font-bold"
                 >
@@ -1844,11 +1800,11 @@ export default function AdminPage() {
                 </button>
                 <button
                   type="button"
-                  disabled={salvandoSenha}
-                  onClick={salvarSenha}
+                  disabled={enviandoReset}
+                  onClick={enviarResetSenha}
                   className="px-4 py-2 rounded-lg bg-[#E35336] text-white text-xs font-bold disabled:opacity-50"
                 >
-                  {salvandoSenha ? 'Salvando...' : 'Salvar nova senha'}
+                  {enviandoReset ? 'Enviando...' : 'Enviar link'}
                 </button>
               </div>
             </div>

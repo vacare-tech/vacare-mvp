@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import { supabase } from '@/lib/supabase';
 import { formatarTelefone, limparDigitos, telefoneValido } from '@/lib/validacoesViajante';
+import { mascararEmail } from '@/lib/mascaraEmail';
+import ModalConfirmarSenhaEmail from '@/components/ModalConfirmarSenhaEmail';
 
 export default function EditarDados() {
   const router = useRouter();
@@ -23,6 +25,8 @@ export default function EditarDados() {
   const [feedbackContato, setFeedbackContato] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [emailRevelado, setEmailRevelado] = useState(false);
+  const [modalEmail, setModalEmail] = useState(false);
 
   useEffect(() => {
     async function loadUserData() {
@@ -135,7 +139,11 @@ export default function EditarDados() {
     const response = await fetch('/api/minha-conta/atualizar-contato',{
       method:'POST',
       headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${session?.access_token || ''}` },
-      body:JSON.stringify({ senhaAtual, novoEmail:email, novoTelefone }),
+      body:JSON.stringify({
+        senhaAtual,
+        novoEmail:emailMudou ? email : '',
+        novoTelefone,
+      }),
     });
     const data = await response.json();
     if (!response.ok || !data.ok) {
@@ -241,14 +249,24 @@ export default function EditarDados() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-5">
             <div>
               <label htmlFor="email-acesso" className="block text-sm font-semibold text-[#324855] mb-1.5">E-mail de acesso</label>
-              <input
-                id="email-acesso"
-                value={email}
-                onChange={(e)=>setEmail(e.target.value)}
-                type="email"
-                placeholder="seuemail@exemplo.com"
-                className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 focus:border-[#E35336] focus:ring-2 focus:ring-[#FFD0C7] outline-none"
-              />
+              <div className="flex gap-2">
+                <input
+                  id="email-acesso"
+                  value={emailRevelado ? email : mascararEmail(emailOriginal)}
+                  onChange={(e)=>setEmail(e.target.value)}
+                  readOnly={!emailRevelado}
+                  type="email"
+                  placeholder="seuemail@exemplo.com"
+                  className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 focus:border-[#E35336] focus:ring-2 focus:ring-[#FFD0C7] outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={()=>emailRevelado ? setEmailRevelado(false) : setModalEmail(true)}
+                  className="shrink-0 text-xs font-bold text-[#E35336] px-2"
+                >
+                  {emailRevelado?'Ocultar e-mail':'Ver e-mail'}
+                </button>
+              </div>
             </div>
             <div>
               <label htmlFor="telefone-contato" className="block text-sm font-semibold text-[#324855] mb-1.5">Telefone de contato</label>
@@ -304,6 +322,15 @@ export default function EditarDados() {
           </div>
         </div>
       )}
+      <ModalConfirmarSenhaEmail
+        open={modalEmail}
+        onClose={()=>setModalEmail(false)}
+        onRevelado={(emailReal)=>{
+          setEmail(emailReal);
+          setEmailOriginal(emailReal);
+          setEmailRevelado(true);
+        }}
+      />
     </div>
   );
 }

@@ -272,7 +272,7 @@ export default function MinhaConta() {
         <section className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 mb-6">
           <h2 className="font-extrabold text-lg text-[#324855]">Foto de Perfil</h2>
           <div className="flex items-center gap-4 mt-4">
-            <AvatarUsuario fotoUrl={fotoPreview} nome={perfil?.nome || perfil?.email || 'Usuário'} tamanho={88} />
+            <AvatarUsuario fotoUrl={fotoPreview} nome={perfil?.nome || 'Usuário'} tamanho={88} />
             <div>
               <label
                 htmlFor="foto-perfil-minha-conta"
@@ -391,7 +391,7 @@ export default function MinhaConta() {
 
           {/* Alterar senha */}
           <Link
-            href="/esqueci-senha"
+            href="/minha-conta/alterar-senha"
             className="flex items-center justify-between p-6 hover:bg-gray-50 transition group"
           >
             <div>

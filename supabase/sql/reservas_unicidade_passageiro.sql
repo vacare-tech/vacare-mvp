@@ -15,12 +15,12 @@ BEGIN
           AND t.relname = 'excursao_passageiros'
           AND c.contype = 'u'
           AND (
-            (SELECT array_agg(a.attname ORDER BY k.ord)
+            (SELECT array_agg(a.attname::text ORDER BY a.attname::text)
              FROM unnest(c.conkey) WITH ORDINALITY k(attnum, ord)
              JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum)
              = ARRAY['excursao_id','user_id']::text[]
             OR
-            (SELECT array_agg(a.attname ORDER BY k.ord)
+            (SELECT array_agg(a.attname::text ORDER BY a.attname::text)
              FROM unnest(c.conkey) WITH ORDINALITY k(attnum, ord)
              JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum)
              = ARRAY['excursao_id','viajante_id']::text[]
@@ -44,12 +44,12 @@ BEGIN
           AND NOT i.indisprimary
           AND i.indnkeyatts = 2
           AND (
-            (SELECT array_agg(a.attname ORDER BY k.ord)
+            (SELECT array_agg(a.attname::text ORDER BY a.attname::text)
              FROM unnest(i.indkey::smallint[]) WITH ORDINALITY k(attnum, ord)
              JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum)
              = ARRAY['excursao_id','user_id']::text[]
             OR
-            (SELECT array_agg(a.attname ORDER BY k.ord)
+            (SELECT array_agg(a.attname::text ORDER BY a.attname::text)
              FROM unnest(i.indkey::smallint[]) WITH ORDINALITY k(attnum, ord)
              JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum)
              = ARRAY['excursao_id','viajante_id']::text[]

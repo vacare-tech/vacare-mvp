@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
-import { randomBytes } from 'crypto';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { verificarPendenciasConta } from '@/lib/pendenciasConta';
 
@@ -118,14 +117,12 @@ export async function POST(request) {
     if (possuiHistorico) {
       await atualizarPerfilAnonimo(data.user.id);
       await anonimizarOrganizador(data.user.id);
-      const senhaForte = randomBytes(32).toString('hex');
       const emailSintetico = `encerrada-${data.user.id}@anon.vacare.local`;
       const { error: authError } = await supabaseAdmin.auth.admin.updateUserById(
         data.user.id,
         {
           email:emailSintetico,
           email_confirm:true,
-          password:senhaForte,
           user_metadata:{},
           ban_duration:'876000h',
         }

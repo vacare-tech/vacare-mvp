@@ -7,64 +7,6 @@ import { registrarAuditoriaAdmin } from '@/lib/auditoriaAdmin';
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export async function PATCH(request, { params }) {
-  const verificacao = await verificarAdminApi(request);
-  if (!verificacao.ok) {
-    return NextResponse.json(
-      { ok: false, erro: verificacao.erro },
-      { status: verificacao.status }
-    );
-  }
-
-  try {
-    const { id } = await params;
-    if (!UUID_REGEX.test(String(id || ''))) {
-      return NextResponse.json(
-        { ok: false, erro: 'Identificador de usuário inválido.' },
-        { status: 400 }
-      );
-    }
-
-    const body = await request.json();
-    const novaSenha = String(body?.novaSenha || '');
-    if (novaSenha.length < 6 || novaSenha.trim().length < 6) {
-      return NextResponse.json(
-        { ok: false, erro: 'A nova senha deve ter pelo menos 6 caracteres válidos.' },
-        { status: 400 }
-      );
-    }
-
-    const { data: adminAlvo, error: adminError } = await supabaseAdmin
-      .from('admins')
-      .select('user_id')
-      .eq('user_id', id)
-      .maybeSingle();
-    if (adminError) throw adminError;
-
-    if (adminAlvo && id !== verificacao.adminUser.id) {
-      return NextResponse.json(
-        {
-          ok: false,
-          erro: 'Por segurança, você não pode alterar a senha de outro administrador.',
-        },
-        { status: 400 }
-      );
-    }
-
-    const { error } = await supabaseAdmin.auth.admin.updateUserById(id, {
-      password: novaSenha,
-    });
-    if (error) throw error;
-    return NextResponse.json({ ok: true });
-  } catch (error) {
-    console.error('Erro ao alterar senha:', error);
-    return NextResponse.json(
-      { ok: false, erro: 'Não foi possível alterar a senha.' },
-      { status: 500 }
-    );
-  }
-}
-
 export async function DELETE(request, { params }) {
   const verificacao = await verificarAdminApi(request);
   if (!verificacao.ok) {
