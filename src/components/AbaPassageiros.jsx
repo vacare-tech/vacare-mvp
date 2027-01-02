@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { obterStatusReserva } from '@/lib/statusReserva';
 
 function formatarMoeda(valor) {
   return Number(valor || 0).toLocaleString('pt-BR', {
@@ -75,13 +76,6 @@ function escaparCsv(valor) {
   const texto = String(valor ?? '').replace(/"/g, '""');
   return `"${texto}"`;
 }
-
-const BADGE_PAGAMENTO = {
-  quitado: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  sinal: 'bg-amber-50 text-amber-700 border-amber-200',
-  pendente: 'bg-red-50 text-red-700 border-red-200',
-  cancelado: 'bg-gray-100 text-gray-500 border-gray-200',
-};
 
 const LABEL_PAGAMENTO = {
   quitado: 'Quitado',
@@ -990,6 +984,7 @@ export default function AbaPassageiros({
                 Number(p.valor_total || 0) - Number(p.valor_pago || 0)
               );
               const cancelado = p.status_pagamento === 'cancelado';
+              const statusReserva = obterStatusReserva(p);
               const linkWhats = montarLinkWhatsApp(p, excursao);
               const ocupado = processandoId === p.id;
 
@@ -1006,18 +1001,11 @@ export default function AbaPassageiros({
                         >
                           {p.nome_completo}
                         </h3>
-                        <span
-                          className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${
-                            BADGE_PAGAMENTO[p.status_pagamento] || BADGE_PAGAMENTO.pendente
-                          }`}
-                        >
-                          {LABEL_PAGAMENTO[p.status_pagamento] || p.status_pagamento}
-                        </span>
-                        {p.status_aprovacao === 'recusado' && (
-                          <span className="text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border bg-red-50 text-red-700 border-red-200">
-                            Solicitação recusada
+                        {statusReserva.badges.map((badge) => (
+                          <span key={badge.label} className={`text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full border ${badge.classe}`}>
+                            {badge.label}
                           </span>
-                        )}
+                        ))}
                       </div>
 
                       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500">

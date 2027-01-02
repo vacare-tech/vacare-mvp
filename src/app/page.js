@@ -76,7 +76,11 @@ export default function Home() {
     try {
       const params = new URLSearchParams({ offset:String(offset), limit:'12' });
       if (termo.trim()) params.set('q', termo.trim());
-      const response = await fetch(`/api/vitrine/excursoes?${params.toString()}`, { signal });
+      const { data:{session} } = await supabase.auth.getSession();
+      const response = await fetch(`/api/vitrine/excursoes?${params.toString()}`, {
+        signal,
+        headers:session?.access_token ? { Authorization:`Bearer ${session.access_token}` } : {},
+      });
       const json = await response.json();
       if (!response.ok || !json.ok) throw new Error(json.erro || 'Não foi possível carregar.');
       const normalizadas = (json.excursoes || []).map(normalizarPacote);
@@ -238,6 +242,13 @@ export default function Home() {
                   alt={pacote.titulo || pacote.destino}
                   className="w-full h-full object-cover"
                 />
+                {pacote.minhas_reservas_ativas > 0 && (
+                  <span className="absolute top-3.5 right-3.5 bg-emerald-600 text-white px-3 py-1.5 rounded-full text-[11px] font-bold shadow-sm">
+                    ✓ {pacote.minhas_reservas_ativas === 1
+                      ? 'Reserva feita'
+                      : `${pacote.minhas_reservas_ativas} reservas feitas`}
+                  </span>
+                )}
                 <span className="absolute top-3.5 left-3.5 bg-[#324855]/90 text-white px-3 py-1.5 rounded-full text-[11px] font-semibold uppercase tracking-wide">
                   {pacote.categoria || "Excursão Vacare"}
                 </span>
@@ -330,6 +341,11 @@ export default function Home() {
                 &times;
               </button>
             </div>
+            {pacoteSelecionado.minhas_reservas_ativas > 0 && (
+              <div className="mx-6 mt-5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl p-3 text-xs font-medium">
+                Você já tem reserva nesta viagem. Se quiser, ainda pode reservar para outra pessoa informando os dados dela.
+              </div>
+            )}
 
             <div className="p-6 grid grid-cols-1 md:grid-cols-2 gap-6">
               <div>
@@ -376,9 +392,13 @@ export default function Home() {
                   <h6 className="font-bold text-[#324855] text-sm mb-3 uppercase">
                     Anfitriã / Organizadora
                   </h6>
-                  <p className="font-bold text-[#324855] mb-2">
-                    {pacoteSelecionado.organizadora}
-                  </p>
+                  {pacoteSelecionado.organizador_id ? (
+                    <Link href={`/organizadores/${pacoteSelecionado.organizador_id}`} className="font-bold text-[#324855] hover:text-[#E35336] mb-2 inline-block">
+                      {pacoteSelecionado.organizadora} • Ver perfil do organizador
+                    </Link>
+                  ) : (
+                    <p className="font-bold text-[#324855] mb-2">{pacoteSelecionado.organizadora}</p>
+                  )}
 
                   {pacoteSelecionado.reputacao_pct && (
                     <>

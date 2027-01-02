@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import { supabase } from '@/lib/supabase';
 import { buscarEstadoCpf } from '@/lib/cpfUsuario';
+import { obterStatusReserva } from '@/lib/statusReserva';
 import {
   extrairNomeRealUsuario,
   formatarTelefoneBR,
@@ -61,6 +62,7 @@ export default function PublicaExcursaoDetalhes() {
   const [sessao, setSessao] = useState(null);
   const [nomeConta, setNomeConta] = useState('');
   const [excursao, setExcursao] = useState(null);
+  const [organizadorNome, setOrganizadorNome] = useState('');
   const [reservasAtivas, setReservasAtivas] = useState([]);
   const [salvos, setSalvos] = useState([]);
   const [esperaEntrada, setEsperaEntrada] = useState(null);
@@ -115,6 +117,14 @@ export default function PublicaExcursaoDetalhes() {
         }
         if (exc.status !== 'publicada') {
           setExcursao(exc);
+          if (exc.organizador_id) {
+            const { data: org } = await supabase
+              .from('organizadores')
+              .select('nome')
+              .eq('id', exc.organizador_id)
+              .maybeSingle();
+            setOrganizadorNome(org?.nome || 'Organizador Vacare');
+          }
           setIndisponivelStatus(true);
           return;
         }
@@ -275,23 +285,37 @@ export default function PublicaExcursaoDetalhes() {
         contato_emergencia_nome: p.contato_emergencia_nome.trim(),
         contato_emergencia_telefone: limparDigitos(p.contato_emergencia_telefone),
       }));
-      const { data, error } = await supabase.rpc('reservar_vagas_excursao', {
-        p_excursao_id: excursao.id,
-        p_passageiros: payload,
+      const response = await fetch('/api/reservas/criar', {
+        method:'POST',
+        headers:{
+          'Content-Type':'application/json',
+          Authorization:`Bearer ${sessao.access_token}`,
+        },
+        body:JSON.stringify({
+          p_excursao_id:excursao.id,
+          p_passageiros:payload,
+        }),
       });
-      if (error) throw error;
-      if (!data?.ok) {
+      const json = await response.json();
+      if (!response.ok) {
+        if (response.status === 409) {
+          setErroReserva('Já existe uma reserva ativa para este documento nesta excursão.');
+          return;
+        }
+        const motivo = json?.motivo;
         setErroReserva(
-          data?.motivo === 'vagas_insuficientes'
-            ? `Só restam ${data.vagas_livres} vagas livres.`
-            : data?.motivo === 'cpf_pendente'
+          motivo === 'vagas_insuficientes'
+            ? 'Não há vagas suficientes para esta reserva.'
+            : motivo === 'cpf_pendente'
             ? 'Complete seu cadastro informando o CPF antes de reservar.'
-            : data?.motivo === 'documento_duplicado'
-            ? 'Há documento duplicado nesta reserva ou já ativo na excursão.'
+            : motivo === 'documento_duplicado'
+            ? 'Já existe uma reserva ativa para este documento nesta excursão.'
             : 'Não foi possível reservar. Revise os dados.'
         );
         return;
       }
+      const data = json.data;
+      if (!data?.ok) throw new Error('Resposta inválida da reserva.');
 
       const novosSalvos = passageiros.filter((p) => p.salvar);
       if (novosSalvos.length > 0) {
@@ -481,6 +505,9 @@ export default function PublicaExcursaoDetalhes() {
     (p) => p.status_aprovacao === 'recusado'
   );
   const temReservaAtiva = reservasNaoCanceladas.length > 0;
+  const temReservaAtivaReal = reservasNaoCanceladas.some(
+    (p) => p.status_aprovacao !== 'recusado'
+  );
   const podeReservarMais =
     !estaCancelada &&
     !estaConfirmada &&
@@ -497,6 +524,28 @@ export default function PublicaExcursaoDetalhes() {
       <Navbar />
       <main className="max-w-5xl mx-auto px-4 py-10">
         <Link href="/" className="text-xs font-bold text-gray-500">← Voltar para a vitrine</Link>
+
+        {temReservaAtivaReal && (
+          <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl p-4 mt-5 text-sm">
+            Você já tem reserva nesta viagem. Se quiser, ainda pode reservar para outra pessoa informando os dados dela.
+            <button
+              type="button"
+              onClick={() => {
+                setPassageiros((prev) =>
+                  prev.map((item, index) =>
+                    index === 0
+                      ? { ...passageiroVazio(), origem_selecao:'', nome_completo:'', documento:'' }
+                      : item
+                  )
+                );
+                setMostrarFormulario(true);
+              }}
+              className="block text-xs font-bold text-[#E35336] mt-2"
+            >
+              Reservar para outra pessoa
+            </button>
+          </div>
+        )}
 
         {reservasPausadas && (
           <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 mt-5 text-sm text-amber-900">
@@ -543,6 +592,14 @@ export default function PublicaExcursaoDetalhes() {
                 </span>
               </div>
               <h1 className="text-3xl font-extrabold">{excursao.titulo}</h1>
+              {excursao.organizador_id && (
+                <Link
+                  href={`/organizadores/${excursao.organizador_id}`}
+                  className="inline-block text-xs font-bold text-[#324855] hover:text-[#E35336] mt-2"
+                >
+                  Organizador: {organizadorNome || 'Ver perfil do organizador'} • Ver perfil do organizador
+                </Link>
+              )}
               <p className="text-sm text-gray-500 mt-2">
                 {excursao.origem} → <strong>{excursao.destino}</strong>
               </p>
@@ -577,14 +634,23 @@ export default function PublicaExcursaoDetalhes() {
                     Sua reserva nesta excursão
                   </h2>
                   <div className="space-y-3 mt-3">
-                    {reservasAprovadas.map((p) => (
+                    {reservasAprovadas.map((p) => {
+                      const statusReserva = obterStatusReserva(p);
+                      return (
                       <div key={p.id} className="bg-white rounded-xl p-3 border border-emerald-100">
                         <p className="text-sm font-bold">{p.nome_completo}</p>
                         <p className="text-xs text-gray-500">
                           Doc: {p.documento} • Embarque: {p.ponto_embarque}
                         </p>
+                        <div className="flex flex-wrap gap-1.5 mt-2">
+                          {statusReserva.badges.map((badge) => (
+                            <span key={badge.label} className={`text-[10px] font-bold px-2 py-1 rounded-full border ${badge.classe}`}>
+                              {badge.label}
+                            </span>
+                          ))}
+                        </div>
                         <p className="text-xs text-gray-500 mt-1">
-                          {p.status_pagamento} • Pago {formatarMoeda(p.valor_pago)} de{' '}
+                          Pago {formatarMoeda(p.valor_pago)} de{' '}
                           {formatarMoeda(p.valor_total)}
                         </p>
                         <button
@@ -595,7 +661,8 @@ export default function PublicaExcursaoDetalhes() {
                           Cancelar vaga
                         </button>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                   {reservasPendentes.map((p) => (
                     <div key={p.id} className="bg-amber-50 rounded-xl p-3 border border-amber-200">

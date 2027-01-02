@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabaseAdmin';
 import { correspondeBusca } from '@/lib/normalizarBusca';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
@@ -9,6 +11,12 @@ export async function GET(request) {
     const offset = Math.max(0, parseInt(searchParams.get('offset') || '0', 10) || 0);
     const limitSolicitado = parseInt(searchParams.get('limit') || '12', 10) || 12;
     const limit = Math.min(50, Math.max(1, limitSolicitado));
+    const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i,'').trim();
+    let userId = null;
+    if (token) {
+      const { data, error } = await supabaseAdmin.auth.getUser(token);
+      if (!error && data?.user) userId = data.user.id;
+    }
     const { data: excursoes, error } = await supabaseAdmin
       .from('excursoes')
       .select('*')
@@ -40,11 +48,38 @@ export async function GET(request) {
       : excursoesNormalizadas;
     const total = excursoesFiltradas.length;
     const pagina = excursoesFiltradas.slice(offset, offset + limit);
+    const idsPagina = pagina.map((e) => e.id);
+    let reservasPorExcursao = new Map();
+    if (userId && idsPagina.length) {
+      const { data: reservas, error: reservasError } = await supabaseAdmin
+        .from('excursao_passageiros')
+        .select('excursao_id')
+        .eq('user_id', userId)
+        .in('excursao_id', idsPagina)
+        .neq('status_pagamento','cancelado')
+        .in('status_aprovacao',['aprovado','pendente']);
+      if (reservasError) throw reservasError;
+      for (const reserva of reservas || []) {
+        reservasPorExcursao.set(
+          reserva.excursao_id,
+          (reservasPorExcursao.get(reserva.excursao_id) || 0) + 1
+        );
+      }
+    }
+    const paginaComReservas = pagina.map((e) => ({
+      ...e,
+      minhas_reservas_ativas:reservasPorExcursao.get(e.id) || 0,
+    }));
     return NextResponse.json({
       ok:true,
-      excursoes:pagina,
+      excursoes:paginaComReservas,
       total,
       temMais:offset + pagina.length < total,
+    }, {
+      headers:{
+        'Cache-Control':'no-store, max-age=0',
+        'Vary':'Authorization',
+      },
     });
   } catch (error) {
     console.error('Erro ao consultar vitrine:', error);

@@ -34,6 +34,9 @@ export default function PainelOrganizador() {
   const [passageirosPorExcursao, setPassageirosPorExcursao] = useState({});
   const [filtroStatus, setFiltroStatus] = useState('todas');
   const [copiadoId, setCopiadoId] = useState(null);
+  const [bio, setBio] = useState('');
+  const [salvandoBio, setSalvandoBio] = useState(false);
+  const [feedbackBio, setFeedbackBio] = useState('');
 
   useEffect(() => {
     async function carregarPainel() {
@@ -72,6 +75,7 @@ export default function PainelOrganizador() {
         }
 
         setOrg(orgData);
+        setBio(orgData.bio || '');
 
         if (orgData.status !== 'aprovado') {
           return;
@@ -140,8 +144,30 @@ export default function PainelOrganizador() {
     } catch (err) {
       console.error('Erro ao copiar link:', err);
     }
+  }
 
-    async function reenviarAjustes(id) {
+  async function salvarBio() {
+    setFeedbackBio('');
+    setSalvandoBio(true);
+    try {
+      const {data:{session}}=await supabase.auth.getSession();
+      const response=await fetch('/api/organizador/perfil',{
+        method:'PATCH',
+        headers:{'Content-Type':'application/json',Authorization:`Bearer ${session?.access_token||''}`},
+        body:JSON.stringify({bio}),
+      });
+      const data=await response.json();
+      if(!response.ok||!data.ok) throw new Error(data.erro||'Não foi possível salvar.');
+      setFeedbackBio('Bio salva com sucesso!');
+      setOrg((o)=>({...o,bio:data.bio}));
+    } catch(error) {
+      setFeedbackBio(error.message||'Não foi possível salvar.');
+    } finally {
+      setSalvandoBio(false);
+    }
+  }
+
+  async function reenviarAjustes(id) {
       const { error } = await supabase
         .from('excursoes')
         .update({
@@ -162,7 +188,6 @@ export default function PainelOrganizador() {
             : item
         )
       );
-    }
   }
 
   if (loading) {
@@ -377,6 +402,11 @@ export default function PainelOrganizador() {
             >
               Gerenciar foto em Minha Conta
             </Link>
+            {org?.id && (
+              <Link href={`/organizadores/${org.id}`} className="text-xs font-bold text-[#E35336] underline">
+                Ver minha página pública
+              </Link>
+            )}
             <Link
               href={!isAdmin && !temCpf ? '/minha-conta#cpf' : '/organizador/excursoes/nova'}
               className="inline-flex items-center justify-center bg-[#E35336] hover:bg-[#c84126] text-white font-bold text-sm px-6 py-3.5 rounded-xl shadow-sm transition cursor-pointer"
@@ -398,6 +428,25 @@ export default function PainelOrganizador() {
             <Link href="/minha-conta#cpf" className="font-bold underline ml-2">Completar cadastro</Link>
           </div>
         )}
+
+        <section className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-6 mb-8">
+          <h2 className="text-lg font-extrabold text-[#324855]">Minha Bio pública</h2>
+          <p className="text-xs text-gray-500 mt-1">Conte aos viajantes sua experiência e estilo de organização.</p>
+          <textarea
+            value={bio}
+            onChange={(e)=>setBio(e.target.value.slice(0,400))}
+            maxLength={400}
+            className="w-full border border-slate-300 rounded-xl px-3.5 py-3 text-sm mt-4 min-h-28 focus:border-[#E35336] focus:ring-2 focus:ring-[#FFD0C7] outline-none"
+            placeholder="Escreva uma bio pública..."
+          />
+          <div className="flex items-center justify-between gap-3 mt-3">
+            <span className="text-xs text-gray-500">{bio.length}/400 caracteres</span>
+            <button type="button" onClick={salvarBio} disabled={salvandoBio} className="bg-[#E35336] hover:bg-[#c94429] disabled:opacity-50 text-white text-sm font-bold px-5 py-2.5 rounded-xl">
+              {salvandoBio?'Salvando...':'Salvar bio'}
+            </button>
+          </div>
+          {feedbackBio&&<p className="text-xs font-bold text-[#324855] mt-3">{feedbackBio}</p>}
+        </section>
 
         {/* 3 Cards de Resumo */}
         <section className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">

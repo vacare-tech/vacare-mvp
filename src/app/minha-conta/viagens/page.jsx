@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import Navbar from '@/components/Navbar';
 import { supabase } from '@/lib/supabase';
 import { limparDigitos } from '@/lib/validacoesViajante';
+import { obterStatusReserva } from '@/lib/statusReserva';
 
 function formatarMoeda(valor) {
   return Number(valor || 0).toLocaleString('pt-BR', {
@@ -27,20 +28,6 @@ function hojeIso() {
     hoje.getDate()
   ).padStart(2, '0')}`;
 }
-
-const LABEL_PAGAMENTO = {
-  pendente: 'Pendente',
-  sinal: 'Sinal pago',
-  quitado: 'Quitado',
-  cancelado: 'Cancelada',
-};
-
-const BADGE_PAGAMENTO = {
-  pendente: 'bg-red-50 text-red-700 border-red-200',
-  sinal: 'bg-amber-50 text-amber-700 border-amber-200',
-  quitado: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  cancelado: 'bg-gray-100 text-gray-500 border-gray-200',
-};
 
 export default function MinhasViagens() {
   const router = useRouter();
@@ -175,29 +162,16 @@ export default function MinhasViagens() {
     const viagemCancelada = exc?.decisao_corte === 'cancelada';
     const confirmada = exc?.decisao_corte === 'confirmada';
     const passouCorte = exc?.data_corte && exc.data_corte < hojeIso();
+    const statusReserva = obterStatusReserva(reserva);
     return (
       <article className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-lg font-extrabold">{exc?.titulo || 'Excursão'}</h3>
-          <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full border ${BADGE_PAGAMENTO[reserva.status_pagamento]}`}>
-            {LABEL_PAGAMENTO[reserva.status_pagamento]}
-          </span>
-          {/* O badge mostra em que etapa a solicitação está. */}
-          {pendenteAprovacao && (
-            <span className="text-[10px] font-bold px-2.5 py-1 rounded-full border bg-amber-100 text-amber-800 border-amber-200">
-              Aguardando aprovação
+          {statusReserva.badges.map((badge) => (
+            <span key={badge.label} className={`text-[10px] font-bold px-2.5 py-1 rounded-full border ${badge.classe}`}>
+              {badge.label}
             </span>
-          )}
-          {reserva.status_aprovacao === 'aprovado' && (
-            <span className="text-[10px] font-bold px-2.5 py-1 rounded-full border bg-emerald-100 text-emerald-700 border-emerald-200">
-              Aprovada
-            </span>
-          )}
-          {recusada && (
-            <span className="text-[10px] font-bold px-2.5 py-1 rounded-full border bg-red-100 text-red-700 border-red-200">
-              Recusada
-            </span>
-          )}
+          ))}
         </div>
         <p className="text-xs text-gray-500 mt-2">
           {exc?.origem} → <strong>{exc?.destino}</strong> • {formatarData(exc?.data_ida)}
