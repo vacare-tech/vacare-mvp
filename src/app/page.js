@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Navbar from "@/components/Navbar";
@@ -8,101 +8,127 @@ import { supabase } from "@/lib/supabase";
 
 export default function Home() {
   const router = useRouter();
-  const [origem, setOrigem] = useState("");
-  const [destino, setDestino] = useState("");
+  const [busca, setBusca] = useState("");
   const [pacoteSelecionado, setPacoteSelecionado] = useState(null);
   const [pacotes, setPacotes] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [buscando, setBuscando] = useState(false);
+  const [total, setTotal] = useState(0);
+  const [temMais, setTemMais] = useState(false);
+  const [erroBusca, setErroBusca] = useState("");
   const [contaEncerrada, setContaEncerrada] = useState(false);
+  const controllerRef = useRef(null);
+  const ignorarDebounceRef = useRef(false);
+
+  function normalizarPacote(item) {
+    const detalhes = item.detalhes_vitrine || {};
+    let diariasTexto = detalhes.diarias || item.diarias;
+    if (!diariasTexto && item.data_ida && item.data_volta) {
+      const ida = new Date(`${item.data_ida}T00:00:00`);
+      const volta = new Date(`${item.data_volta}T00:00:00`);
+      const diff = Math.round((volta - ida) / (1000 * 60 * 60 * 24));
+      diariasTexto =
+        diff <= 0
+          ? "Bate-volta"
+          : `${diff} ${diff === 1 ? "diária" : "diárias"}`;
+    }
+    const precoNum = Number(item.preco);
+    const precoFormatado = Number.isFinite(precoNum)
+      ? precoNum.toLocaleString("pt-BR", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })
+      : item.preco;
+    return {
+      ...item,
+      embarque: detalhes.embarques || item.embarque || item.origem || "A definir",
+      imagem:
+        item.imagem ||
+        item.imagem_url ||
+        "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=600&q=80",
+      organizadora:
+        item.organizador_nome || item.organizadora || "Organizador Vacare",
+      diarias: diariasTexto || "Várias diárias",
+      categoria: detalhes.tag_categoria || item.categoria || "Excursão Vacare",
+      hotel: detalhes.hospedagem || item.hotel || null,
+      passeio_grupo:
+        detalhes.passeio_em_grupo || item.passeio_grupo || null,
+      seguro_valor:
+        detalhes.seguro_viagem || item.seguro_valor || null,
+      atividades:
+        detalhes.o_que_faremos ||
+        item.atividades ||
+        item.descricao ||
+        null,
+      reputacao_pct:
+        detalhes.avaliacoes_positivas || item.reputacao_pct || null,
+      reputacao_estrelas:
+        detalhes.estrelas || item.reputacao_estrelas || null,
+      selo_verificacao_texto:
+        detalhes.selo_verificacao_texto || null,
+      preco: precoFormatado,
+    };
+  }
+
+  async function carregarExcursoes(termo, offset = 0, append = false, signal = null) {
+    setBuscando(true);
+    setErroBusca("");
+    try {
+      const params = new URLSearchParams({ offset:String(offset), limit:'12' });
+      if (termo.trim()) params.set('q', termo.trim());
+      const response = await fetch(`/api/vitrine/excursoes?${params.toString()}`, { signal });
+      const json = await response.json();
+      if (!response.ok || !json.ok) throw new Error(json.erro || 'Não foi possível carregar.');
+      const normalizadas = (json.excursoes || []).map(normalizarPacote);
+      setPacotes((prev) => append ? [...prev, ...normalizadas] : normalizadas);
+      setTotal(json.total || 0);
+      setTemMais(Boolean(json.temMais));
+    } catch (error) {
+      if (error.name !== 'AbortError') {
+        console.error("Erro ao buscar excursoes do Supabase:", error);
+        setErroBusca(error.message || 'Não foi possível carregar.');
+      }
+    } finally {
+      setBuscando(false);
+      if (!append) setLoading(false);
+    }
+  }
 
   useEffect(() => {
-    async function fetchExcursoes() {
-      try {
-        const response = await fetch('/api/vitrine/excursoes');
-        const json = await response.json();
-        if (!response.ok || !json.ok) throw new Error(json.erro || 'Não foi possível carregar.');
-        const data = json.excursoes || [];
-        if (data.length > 0) {
-          const normalizadas = data.map((item) => {
-            const detalhes = item.detalhes_vitrine || {};
-            let diariasTexto = detalhes.diarias || item.diarias;
-            if (!diariasTexto && item.data_ida && item.data_volta) {
-              const ida = new Date(`${item.data_ida}T00:00:00`);
-              const volta = new Date(`${item.data_volta}T00:00:00`);
-              const diff = Math.round((volta - ida) / (1000 * 60 * 60 * 24));
-              diariasTexto =
-                diff <= 0
-                  ? "Bate-volta"
-                  : `${diff} ${diff === 1 ? "diária" : "diárias"}`;
-            }
-
-            const precoNum = Number(item.preco);
-            const precoFormatado = Number.isFinite(precoNum)
-              ? precoNum.toLocaleString("pt-BR", {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                })
-              : item.preco;
-
-            return {
-              ...item,
-              embarque: detalhes.embarques || item.embarque || item.origem || "A definir",
-              imagem:
-                item.imagem ||
-                item.imagem_url ||
-                "https://images.unsplash.com/photo-1506744038136-46273834b3fb?w=600&q=80",
-              organizadora:
-                item.organizador_nome || item.organizadora || "Organizador Vacare",
-              diarias: diariasTexto || "Várias diárias",
-              categoria: detalhes.tag_categoria || item.categoria || "Excursão Vacare",
-              hotel: detalhes.hospedagem || item.hotel || null,
-              passeio_grupo:
-                detalhes.passeio_em_grupo || item.passeio_grupo || null,
-              seguro_valor:
-                detalhes.seguro_viagem || item.seguro_valor || null,
-              atividades:
-                detalhes.o_que_faremos ||
-                item.atividades ||
-                item.descricao ||
-                null,
-              reputacao_pct:
-                detalhes.avaliacoes_positivas || item.reputacao_pct || null,
-              reputacao_estrelas:
-                detalhes.estrelas || item.reputacao_estrelas || null,
-              selo_verificacao_texto:
-                detalhes.selo_verificacao_texto || null,
-              preco: precoFormatado,
-            };
-          });
-
-          setPacotes(normalizadas);
-        }
-      } catch (err) {
-        console.error(
-          "Erro ao buscar excursoes do Supabase:",
-          err
-        );
-      } finally {
-        setLoading(false);
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    const delay = busca.trim() ? 300 : 0;
+    const timer = setTimeout(() => {
+      if (ignorarDebounceRef.current) {
+        ignorarDebounceRef.current = false;
+        return;
       }
-    }
-    fetchExcursoes();
-  }, []);
+      carregarExcursoes(busca, 0, false, controller.signal);
+    }, delay);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [busca]);
 
   useEffect(() => {
     setContaEncerrada(new URLSearchParams(window.location.search).get('conta_encerrada') === '1');
   }, []);
 
-  const pacotesFiltrados = pacotes.filter((p) => {
-    const matchOrigem = origem
-      ? (p.embarque || "").toLowerCase().includes(origem.toLowerCase())
-      : true;
-    const matchDestino = destino
-      ? (p.destino || "").toLowerCase().includes(destino.toLowerCase()) ||
-        (p.titulo || "").toLowerCase().includes(destino.toLowerCase())
-      : true;
-    return matchOrigem && matchDestino;
-  });
+  function buscarAgora() {
+    ignorarDebounceRef.current = true;
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    carregarExcursoes(busca, 0, false, controller.signal);
+  }
+
+  function limparBusca() {
+    setBusca("");
+    setPacoteSelecionado(null);
+  }
+
+  const pacotesFiltrados = pacotes;
 
   async function reservarMinhaVaga() {
     if (!pacoteSelecionado?.id) return;
@@ -133,42 +159,42 @@ export default function Home() {
               Encontre sua próxima jornada coletiva
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
-              <div className="md:col-span-4">
-                <label className="block text-xs font-bold text-gray-500 mb-1.5">
-                  Cidade de Embarque
-                </label>
-                <select
-                  value={origem}
-                  onChange={(e) => setOrigem(e.target.value)}
-                  className="w-full border border-gray-300 rounded-lg px-3.5 py-3 text-sm focus:outline-none focus:border-[#E35336]"
-                >
-                  <option value="">Todas as cidades</option>
-                  <option value="Belo Horizonte">Belo Horizonte, MG</option>
-                  <option value="Contagem">Contagem, MG</option>
-                  <option value="Betim">Betim, MG</option>
-                  <option value="Juiz de Fora">Juiz de Fora, MG</option>
-                </select>
-              </div>
-
-              <div className="md:col-span-5">
+              <div className="md:col-span-9">
                 <label className="block text-xs font-bold text-gray-500 mb-1.5">
                   Para onde você quer ir?
                 </label>
-                <input
-                  type="text"
-                  value={destino}
-                  onChange={(e) => setDestino(e.target.value)}
-                  placeholder="Ex: Ouro Preto, São Thomé, Praias..."
-                  className="w-full border border-gray-300 rounded-lg px-3.5 py-3 text-sm focus:outline-none focus:border-[#E35336]"
-                />
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={busca}
+                    onChange={(e) => {
+                      ignorarDebounceRef.current = false;
+                      setBusca(e.target.value);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') buscarAgora();
+                    }}
+                    placeholder="Pesquisar por destino, título, organizador..."
+                    className="w-full border border-gray-300 rounded-lg px-3.5 py-3 pr-10 text-sm focus:outline-none focus:border-[#E35336]"
+                  />
+                  {busca && (
+                    <button
+                      type="button"
+                      onClick={limparBusca}
+                      aria-label="Limpar busca"
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-[#E35336] text-xl leading-none"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="md:col-span-3">
                 <button
                   type="button"
                   onClick={() => {
-                    setOrigem("");
-                    setDestino("");
+                    limparBusca();
                   }}
                   className="w-full bg-[#E35336] hover:bg-[#c84126] text-white font-bold py-3 px-6 rounded-lg transition shadow-sm cursor-pointer"
                 >
@@ -184,11 +210,14 @@ export default function Home() {
       <main className="max-w-6xl mx-auto px-4 py-12 flex-1 w-full">
         <div className="flex justify-between items-center mb-6">
           <h3 className="text-2xl font-bold text-[#324855]">
-            Experiências Disponíveis ({pacotesFiltrados.length})
+            Experiências Disponíveis
+            <span className="text-sm font-medium text-gray-500 ml-2">
+              {total === 1 ? '1 experiência encontrada' : `${total} experiências encontradas`}
+            </span>
           </h3>
-          {loading && (
+          {(loading || buscando) && (
             <span className="text-xs text-gray-400">
-              Carregando do Supabase...
+              {buscando ? "Buscando..." : "Carregando do Supabase..."}
             </span>
           )}
         </div>
@@ -216,7 +245,6 @@ export default function Home() {
                   {pacote.diarias || "Várias diárias"}
                 </span>
               </div>
-
               <div className="p-5 flex-1 flex flex-col">
                 <h4 className="text-xl font-bold text-[#E35336] mb-1.5">
                   {pacote.titulo || pacote.destino}
@@ -238,6 +266,38 @@ export default function Home() {
                       R$ {pacote.preco}
                     </span>
                   </div>
+                  {!loading && !buscando && pacotesFiltrados.length === 0 && (
+                    <div className="bg-white border border-dashed border-gray-300 rounded-2xl p-8 text-center mt-6">
+                      <p className="text-sm text-gray-600">
+                        {busca.trim()
+                          ? `Nenhuma excursão encontrada para "${busca.trim()}".`
+                          : 'Nenhuma excursão disponível na vitrine.'}
+                      </p>
+                      {busca.trim() && (
+                        <button type="button" onClick={limparBusca} className="text-xs font-bold text-[#E35336] mt-3">
+                          Limpar busca
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  {erroBusca && (
+                    <p className="text-sm text-red-700 text-center mt-6">{erroBusca}</p>
+                  )}
+                  {temMais && (
+                    <div className="text-center mt-8">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const controller = new AbortController();
+                          carregarExcursoes(busca, pacotes.length, true, controller.signal);
+                        }}
+                        disabled={buscando}
+                        className="bg-[#324855] hover:bg-[#263842] disabled:opacity-50 text-white font-bold text-sm px-6 py-3 rounded-xl"
+                      >
+                        Carregar mais experiências
+                      </button>
+                    </div>
+                  )}
                   <span className="border border-gray-300 text-[#324855] px-4 py-2 rounded-full text-xs font-bold hover:bg-gray-50">
                     Ver Detalhes
                   </span>
